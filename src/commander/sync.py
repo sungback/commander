@@ -60,7 +60,10 @@ def _snapshot(path: Path, control: Control | None) -> tuple:
                 if control:
                     control.checkpoint()
                 child_rel = f"{rel}/{entry.name}" if rel else entry.name
-                child_stat = entry.stat(follow_symlinks=False)
+                # DirEntry.stat on Windows may report zero inode/device values.
+                # Use the same path-based stat as the root snapshot so identities
+                # are comparable across scanning and later revalidation.
+                child_stat = os.lstat(entry.path)
                 entries.append((child_rel, _signature(child_stat)))
                 if stat.S_ISDIR(child_stat.st_mode):
                     stack.append((Path(entry.path), child_rel))
@@ -122,7 +125,7 @@ def _listing(folder: Path, include_hidden: bool) -> dict[str, Info]:
         for e in it:
             if not include_hidden and e.name.startswith("."):
                 continue
-            st = e.stat(follow_symlinks=False)
+            st = os.lstat(e.path)
             is_dir = stat.S_ISDIR(st.st_mode)
             if not is_dir and not stat.S_ISREG(st.st_mode):
                 continue  # symlinks, sockets, FIFOs, devices

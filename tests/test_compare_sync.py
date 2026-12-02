@@ -158,31 +158,14 @@ def test_scan_aborts_when_directory_cannot_be_read(pair, monkeypatch):
 
 def test_scan_aborts_when_entry_stat_fails(pair, monkeypatch):
     left, right = pair
-    real_scandir = os.scandir
+    real_lstat = os.lstat
 
-    class BrokenEntry:
-        name = "same.txt"
-
-        def is_symlink(self):
-            return False
-
-        def is_dir(self, **_kwargs):
-            return False
-
-        def is_file(self, **_kwargs):
-            return True
-
-        def stat(self, **_kwargs):
+    def lstat(path, *args, **kwargs):
+        if os.fspath(path) == os.fspath(left / "same.txt"):
             raise OSError("stat failed")
+        return real_lstat(path, *args, **kwargs)
 
-    class BrokenScan:
-        def __enter__(self):
-            return iter([BrokenEntry()])
-
-        def __exit__(self, *_args):
-            pass
-
-    monkeypatch.setattr(sync.os, "scandir", lambda p: BrokenScan() if p == left else real_scandir(p))
+    monkeypatch.setattr(sync.os, "lstat", lstat)
     with pytest.raises(OSError, match="stat failed"):
         sync.scan(left, right, mode="to_right", delete_extra=True)
 
@@ -319,3 +302,43 @@ def test_apply_skips_item_when_subtree_cannot_be_rechecked(tmp_path, monkeypatch
     assert len(errors) == 1
     assert isinstance(errors[0][1], OSError)
     assert not (right / "folder").exists()
+
+
+def test_sync_when_scandir_stat_omits_windows_file_identity(tmp_path, monkeypatch):
+    """Windows DirEntry.stat may omit st_ino/st_dev even when lstat provides them."""
+    from types import SimpleNamespace
+
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "file.txt", "file")
+    _put(left / "folder" / "child.txt", "child")
+    right.mkdir()
+    real_scandir = os.scandir
+
+    class Entry:
+        def __init__(self, wrapped):
+            self._wrapped = wrapped
+            self.name = wrapped.name
+            self.path = wrapped.path
+
+        def stat(self, **kwargs):
+            st = self._wrapped.stat(**kwargs)
+            return SimpleNamespace(st_mode=st.st_mode, st_dev=0, st_ino=0,
+                                   st_size=st.st_size, st_mtime=st.st_mtime,
+                                   st_mtime_ns=st.st_mtime_ns, st_ctime_ns=st.st_ctime_ns)
+
+    class Scandir:
+        def __init__(self, path):
+            self._wrapped = real_scandir(path)
+
+        def __enter__(self):
+            self._wrapped.__enter__()
+            return iter(Entry(entry) for entry in self._wrapped)
+
+        def __exit__(self, *args):
+            return self._wrapped.__exit__(*args)
+
+    monkeypatch.setattr(sync.os, "scandir", Scandir)
+    items = sync.scan(left, right)
+    sync.apply(items, left, right)
+    assert (right / "file.txt").read_text() == "file"
+    assert (right / "folder" / "child.txt").read_text() == "child"
