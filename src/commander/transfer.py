@@ -18,6 +18,8 @@ PART_SUFFIX = ".commander-part"
 @contextmanager
 def _temporary_sibling(dst: Path):
     """Create and own a unique temporary file on the destination filesystem."""
+    # 대상과 같은 폴더에 새 파일을 독점 생성해야 이름 충돌을 피하고,
+    # 복사가 끝난 뒤 기존 대상을 한 번에 교체할 수 있다.
     fd, name = tempfile.mkstemp(prefix=".commander-", suffix=PART_SUFFIX, dir=dst.parent)
     part = Path(name)
     try:
@@ -57,7 +59,8 @@ class Control:
 
     def cancel(self) -> None:
         self._cancel = True
-        self._run.set()  # wake a paused transfer so it can stop
+        # 일시정지 중인 작업도 깨워야 checkpoint에서 취소를 감지한다.
+        self._run.set()
 
     def checkpoint(self) -> None:
         """Block while paused; raise Cancelled once cancelled."""
@@ -232,7 +235,8 @@ class _Run:
                 shutil.copystat(src, dst, follow_symlinks=False)
         if self.move:
             with suppress(OSError):
-                src.rmdir()  # stays when skipped or failed items are left inside
+                # 건너뛰거나 실패한 항목이 남아 있으면 원본 폴더는 지워지지 않는다.
+                src.rmdir()
 
     def _place_file(self, src: Path, dst: Path) -> None:
         st = src.lstat()
@@ -269,6 +273,7 @@ class _Run:
 
     def _copy_file(self, src: Path, dst: Path, st: os.stat_result) -> None:
         if stat.S_ISLNK(st.st_mode):
+            # 링크는 대상 파일을 따라 복사하지 않고 링크 자체를 다시 만든다.
             link = os.readlink(src)
             if dst.exists() or dst.is_symlink():
                 try:
@@ -287,6 +292,8 @@ class _Run:
                     fout.write(chunk)
                     self.stats.done_bytes += len(chunk)
                     self.control.checkpoint()
+            # 일반 파일은 복사와 메타데이터 적용이 끝난 후에만 대상 이름을 교체한다.
+            # 중간에 취소되거나 실패하면 임시 파일 정리를 시도하며 기존 일반 파일은 교체하지 않는다.
             fout.close()  # Windows cannot replace an open file.
             shutil.copystat(src, part, follow_symlinks=False)
             try:

@@ -441,6 +441,7 @@ class MainWindow(UpdateActions, QMainWindow):
         job.reads = None if reads is None else tuple(reads)
         job.writes = None if writes is None else tuple(writes)
         self._job_callbacks[job] = on_done
+        # 충돌 질문과 완료 처리는 UI 스레드에서 받는다. 실제 시작 순서는 큐가 결정한다.
         job.conflict.connect(self._on_job_conflict)
         job.finished.connect(lambda: self._job_finished(job, on_done))
         self.jobs.append(job)
@@ -448,6 +449,7 @@ class MainWindow(UpdateActions, QMainWindow):
         return job
 
     def _pending_job_cancelled(self, job: Job) -> None:
+        # 아직 시작되지 않은 작업은 finished 시그널이 없으므로 여기서 같은 정리를 수행한다.
         self._job_finished(job, self._job_callbacks.get(job))
 
     def _job_finished(self, job: Job, on_done=None) -> None:
@@ -474,6 +476,7 @@ class MainWindow(UpdateActions, QMainWindow):
             return
         self._asking = True
         try:
+            # 대화상자를 여는 동안 다른 충돌 질문이 와도 한 번에 하나씩 처리한다.
             while self._conflicts:
                 job, src, dst = self._conflicts.pop(0)
                 if job.cancelled or job not in self.jobs:
@@ -490,6 +493,7 @@ class MainWindow(UpdateActions, QMainWindow):
                 event.ignore()
                 return
             self.queue.cancel_all()
+            # 취소 요청 직후 창을 없애지 않고 실행 중인 작업이 끝날 시간을 준다.
             for job in list(self.jobs):
                 job.wait(5000)
         self.save_state()

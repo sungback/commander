@@ -72,6 +72,8 @@ def _snapshot(path: Path, control: Control | None) -> tuple:
 
 def _parents(root: Path, rel: str) -> tuple:
     """Capture parent identity, ignoring timestamps changed by our own operations."""
+    # 같은 작업에서 다른 자식을 바꾸면 부모 시간은 달라질 수 있다.
+    # 대신 장치와 inode로 부모 폴더 자체가 바뀌었는지 확인한다.
     result = []
     current = root
     for part in (None, *rel.split("/")[:-1]):
@@ -105,6 +107,7 @@ def _check_item(it: Item, left: Path, right: Path, control: Control) -> None:
             if expected != (None,) and not (stat.S_ISDIR(expected[0][1][0]) or
                                              stat.S_ISREG(expected[0][1][0])):
                 raise StalePlanError(f"unsupported item in comparison: {it.rel}; compare again")
+            # 비교 때 기록한 경로와 파일 상태가 달라졌으면 검토한 계획을 적용하지 않는다.
             if _parents(root, it.rel) != parents or _snapshot(root / it.rel, control) != expected:
                 raise StalePlanError(f"item changed since comparison: {it.rel}; compare again")
         except FileNotFoundError as exc:
@@ -230,6 +233,7 @@ def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = 
     control = control or Control()
     todo = [it for it in items if it.action in (TO_RIGHT, TO_LEFT, DEL_LEFT, DEL_RIGHT)]
     valid = []
+    # 먼저 유효한 항목만 모아 진행률의 전체 크기를 계산한다.
     for it in todo:
         control.checkpoint()
         try:
@@ -250,6 +254,7 @@ def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = 
         control.checkpoint()
         stats.current = it.rel
         try:
+            # 크기 계산이나 앞선 작업 사이에도 파일이 바뀔 수 있어 실행 직전에 다시 확인한다.
             _check_item(it, left, right, control)
             if it.action in (DEL_LEFT, DEL_RIGHT):
                 trash([(left if it.action == DEL_LEFT else right) / it.rel])

@@ -63,6 +63,7 @@ class Job(QThread):
                  parent=None):
         super().__init__(parent)
         self.title = title
+        # 진행량은 UI 타이머가 읽는다. 바이트마다 시그널을 보내면 이벤트가 몰릴 수 있다.
         self.stats = transfer.Stats(total_items=total_items)
         self.control = transfer.Control()
         self.errors: list[str] = []
@@ -87,6 +88,7 @@ class Job(QThread):
 
     def cancel(self) -> None:
         self.control.cancel()
+        # 충돌 질문을 기다리는 중에도 깨어나 취소를 확인하도록 한다.
         self._answered.set()
 
     def discard_pending(self) -> None:
@@ -107,6 +109,7 @@ class Job(QThread):
             return self._sticky
         self._answered.clear()
         self.waiting = True
+        # 워커에서 대화상자를 직접 띄우지 않는다. UI에 질문을 보내고 응답을 기다린다.
         self.conflict.emit(self, str(src), str(dst))
         self._answered.wait()
         self.waiting = False
@@ -120,6 +123,7 @@ class Job(QThread):
             return
         self._choice = choice
         if apply_all:
+            # '모두 적용'은 이 작업에서 이어지는 충돌에만 사용한다.
             self._sticky = choice
         self._answered.set()
 
@@ -158,6 +162,8 @@ class SearchWorker(QThread):
         self.truncated = count >= self.LIMIT
 
 
+# 종료 시 실행 중인 워커가 먼저 정리되도록 참조를 보관한다.
+# 폴더 크기 작업뿐 아니라 Job과 업데이트 워커도 이 집합을 사용한다.
 _size_workers: set["DirSizeWorker"] = set()
 
 
@@ -180,6 +186,7 @@ class DirSizeWorker(QThread):
         for w in list(_size_workers):
             with suppress(RuntimeError):  # the C++ thread object may already be gone
                 w.cancel()
+                # 스레드가 실행 중인 채 Qt 객체가 파괴되면 프로그램이 중단될 수 있다.
                 w.wait(2000)
         _size_workers.clear()
 
@@ -196,6 +203,7 @@ class DirSizeWorker(QThread):
             )
         except OSError:
             return
+        # 먼저 폴더마다 제한된 범위를 빠르게 계산해 표시하고, 큰 폴더는 나중에 다시 계산한다.
         deferred: list[Path] = []
         for e in entries:
             if self._cancel:

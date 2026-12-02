@@ -37,6 +37,8 @@ def conflicting_paths(
     """
     reads_a, writes_a = tuple(map(Path, reads_a)), tuple(map(Path, writes_a))
     reads_b, writes_b = tuple(map(Path, reads_b)), tuple(map(Path, writes_b))
+    # 읽기끼리는 겹쳐도 되지만 한쪽이라도 쓰는 경로가 겹치면 동시 실행을 피한다.
+    # 폴더 경로는 그 아래 전체를 뜻하므로 상위·하위 경로도 충돌로 본다.
     for left, right in ((writes_a, reads_b + writes_b), (reads_a, writes_b)):
         for a in left:
             for b in right:

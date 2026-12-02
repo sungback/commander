@@ -356,6 +356,8 @@ class _View(QTreeView):
 class _Tab(QWidget):
     def __init__(self, path: str, show_hidden: bool = False):
         super().__init__()
+        # 로컬 폴더는 파일 시스템 모델을 정렬 프록시로 감싸 표시한다.
+        # 외부에 노출하는 self.model의 인덱스는 항상 프록시 기준이다.
         self._fs_model = _LocalModel(self)
         self._fs_model.setFilter(QDir.AllEntries | QDir.NoDot | QDir.Hidden)
         self.model = _SortProxy(self._fs_model, self, show_hidden=show_hidden)
@@ -377,6 +379,8 @@ class _Tab(QWidget):
         self.archive: Path | None = None  # set while browsing inside an archive
         self.inner = ""
         self._entries: list[archive.Entry] = []
+        # 압축·원격·평면/검색 결과는 같은 행 목록 모델을 쓴다.
+        # 따라서 행 목록 사용 여부와 로컬이 아닌 모드 여부는 따로 판단해야 한다.
         self._raw_rows: tuple[list[tuple[str, bool, int]], str, str, bool] | None = None
         self.arch_model = QStandardItemModel(self)  # also used for remote listings
         self.remote: FtpClient | SftpClient | None = None  # set while browsing an FTP server
@@ -517,6 +521,7 @@ class _Tab(QWidget):
         path = self._history.move(step)
         if path is None:
             return False
+        # 기록을 따라 이동할 때 다시 기록하면 앞으로 가기 경로가 사라진다.
         self.set_path(path, record=False)
         return True
 
@@ -539,6 +544,7 @@ class _Tab(QWidget):
                 sel_model.clear()
             self._pending_cur = target_cursor or ".."
             self._pending_sel.clear()
+            # 기존 특수 보기에서 로컬 모델로 돌아온 뒤 새 폴더를 표시한다.
             self._leave_archive()
             self._reset_filter()
             self.view.setRootIndex(idx)
@@ -586,6 +592,7 @@ class _Tab(QWidget):
             self._reset_filter()
         self.flat = True
         note = f", 처음 {FLAT_LIMIT}개만 표시" if truncated else ""
+        # 화면에는 상대 경로를 보여 주지만 여전히 로컬 파일 작업의 대상이다.
         self._show_rows(rows, f"{root}  [평면 보기{note}]", root)
 
     def show_search_results(self, paths: list[Path], pattern: str, root: Path) -> None:
@@ -625,7 +632,8 @@ class _Tab(QWidget):
 
     def open_archive(self, path: Path, inner: str = "") -> None:
         if self.archive != path:
-            self._entries = archive.read_entries(path)  # raises before any state changes
+            # 읽기에 실패하면 현재 패널 상태를 그대로 남긴다.
+            self._entries = archive.read_entries(path)
             self._leave_archive()
             self.archive = path
         if self._raw_rows is None or inner != self.inner:
@@ -636,7 +644,8 @@ class _Tab(QWidget):
         self._show_rows(rows, f"{path}:/{inner}", str(path), show_dir_size=True)
 
     def open_remote(self, client: FtpClient | SftpClient, path: str = "/") -> None:
-        entries = client.listdir(path)  # raises before any state changes
+        # 목록을 먼저 가져와 연결·목록 오류가 나도 기존 화면을 유지한다.
+        entries = client.listdir(path)
         if self.remote is not client:
             self._leave_archive()
             self.remote = client
@@ -649,6 +658,7 @@ class _Tab(QWidget):
     def _show_rows(self, rows: list[tuple[str, bool, int]], bar: str, title: str,
                    show_dir_size: bool = False) -> None:
         self._stop_size_worker()
+        # 원본 행을 보관해야 필터나 숨김 설정이 바뀔 때 목록을 다시 만들 수 있다.
         self._raw_rows = (rows, bar, title, show_dir_size)
         visible = [r for r in rows if (self.show_hidden or self.flat or not r[0].startswith("."))
                    and name_matches(r[0], self.filter_text)]
@@ -729,6 +739,7 @@ class _Tab(QWidget):
     def _apply_pending_selection(self) -> None:
         if not self._pending_cur and not self._pending_sel:
             return
+        # 로컬 모델은 폴더 내용을 비동기로 불러오므로 행이 나타날 때마다 선택을 복원한다.
         m = self.view.model()
         root = self.view.rootIndex() if m is self.model else QModelIndex()
         sel_model = self.view.selectionModel()
@@ -934,6 +945,7 @@ class _Tab(QWidget):
         if self.archive is not None or self.remote is not None:
             return []
         if self.flat:
+            # 평면/검색 결과의 행은 기준 폴더에 대한 경로이므로 실제 경로로 되돌린다.
             rows = sorted(self.view.selectionModel().selectedRows(0), key=lambda i: i.row())
             return [Path(self.local_dir) / i.data() for i in rows if i.data() != ".."]
         rows = sorted(self.view.selectionModel().selectedRows(0), key=lambda i: i.row())
