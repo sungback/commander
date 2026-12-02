@@ -310,3 +310,26 @@ def test_ssl_context_creates_valid_context():
     assert isinstance(ctx, ssl.SSLContext)
     assert ctx.verify_mode != ssl.CERT_NONE
 
+
+def test_ui_update_check_failure_is_silent_only_for_automatic_checks(monkeypatch):
+    from PySide6.QtTest import QTest
+
+    QApplication.instance() or QApplication([])
+    errors = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda _p, _t, msg: errors.append(msg))
+
+    def fail(**_kwargs):
+        raise OSError("network unavailable")
+
+    monkeypatch.setattr(updater, "fetch_latest_release", fail)
+    win = MainWindow()
+    for silent in (True, False):
+        win.check_for_updates(silent_if_up_to_date=silent)
+        assert win._update_worker is not None
+        for _ in range(500):
+            if win._update_worker is None:
+                break
+            QTest.qWait(10)
+        assert win._update_worker is None
+        assert errors == ([] if silent else ["OSError: network unavailable"])
+    win.close()

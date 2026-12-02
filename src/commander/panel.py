@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import archive, ops
+from .navigation_history import NavigationHistory
 from .remote import FtpClient, SftpClient
 from .workers import DirSizeWorker
 
@@ -388,8 +389,7 @@ class _Tab(QWidget):
         self._size_worker: DirSizeWorker | None = None
         self._pending_cur: str | None = ".."
         self._pending_sel: set[str] = set()
-        self._history: list[str] = [path]
-        self._hist_pos = 0
+        self._history = NavigationHistory(path)
         self.filter_text = ""
         self.filter_bar = _FilterEdit(self)
         self.filter_bar.textChanged.connect(self.set_filter)
@@ -512,24 +512,13 @@ class _Tab(QWidget):
         self.filter_bar.hide()
         self.model.set_name_filter("")
 
-    def _record_history(self, path: str) -> None:
-        if self._history[self._hist_pos] == path:
-            return
-        del self._history[self._hist_pos + 1:]
-        self._history.append(path)
-        del self._history[:-50]
-        self._hist_pos = len(self._history) - 1
-
     def go_history(self, step: int) -> bool:
         """Move back (-1) / forward (+1) through visited local folders, skipping vanished ones."""
-        pos = self._hist_pos + step
-        while 0 <= pos < len(self._history):
-            if Path(self._history[pos]).is_dir():
-                self._hist_pos = pos
-                self.set_path(self._history[pos], record=False)
-                return True
-            pos += step
-        return False
+        path = self._history.move(step)
+        if path is None:
+            return False
+        self.set_path(path, record=False)
+        return True
 
     def set_path(self, path: str, record: bool = True, target_cursor: str | None = None) -> None:
         p = Path(path)
@@ -555,7 +544,7 @@ class _Tab(QWidget):
             self.view.setRootIndex(idx)
             self.local_dir = self.model.filePath(idx)
             if record:
-                self._record_history(self.local_dir)
+                self._history.record(self.local_dir)
             self.path_bar.setText(self.local_dir)
             self._sync_drive_box()
             self._scan_dir_sizes()
