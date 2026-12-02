@@ -304,3 +304,30 @@ def test_sync_failed_rescan_cannot_reuse_previous_plan(tmp_path, monkeypatch):
     assert dlg.checked_items() == []
     assert dlg.plan == []
     dlg.close()
+
+
+def test_sync_reports_changed_plan_in_job_warning(tmp_path, monkeypatch):
+    from commander.sync_dialog import SyncDialog
+
+    win, a, b = _win(tmp_path, monkeypatch)
+    _put(a / "changed.txt", "source", NEW)
+    _put(b / "changed.txt", "destination", OLD)
+    _put(a / "other.txt", "other", NEW)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    def drive(self):
+        self.start_scan()
+        _wait(lambda: self._scan is None and self.items)
+        self._confirm()
+        (b / "changed.txt").write_text("modified after scan")
+        return self.result()
+
+    monkeypatch.setattr(SyncDialog, "exec", drive)
+    win.sync_dirs()
+    _idle(win)
+    assert (b / "changed.txt").read_text() == "modified after scan"
+    assert (b / "other.txt").read_text() == "other"
+    assert len(warnings) == 1
+    assert "changed.txt" in warnings[0]
+    assert "다시 비교" in warnings[0]

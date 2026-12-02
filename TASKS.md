@@ -4,7 +4,7 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태 요약 (세션 복원용)
-- **버전**: `v0.3.37` (`pyproject.toml`, `src/commander/__init__.py`)
+- **버전**: `v0.3.38` (`pyproject.toml`, `src/commander/__init__.py`)
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
 - **릴리스**:
   - `v0.1.0`: macOS 초기 릴리스 (`commander.dmg`, `commander.zip` 수동 업로드 완료)
@@ -46,6 +46,7 @@
   - `v0.3.35`: 중복 파일 검색 — Windows 테스트 실패로 릴리스 미생성
   - `v0.3.36`: Windows 중복 파일 검사 수정 및 중복 파일 검색 릴리스 준비
   - `v0.3.37`: 탭 잠금 및 이름 붙인 작업 공간 저장·복원
+  - `v0.3.38`: 동기화 비교 이후 변경된 항목을 실행 직전에 감지하고 건너뛰어 데이터 손실 방지
 - **즉시 실행/검증 명령**:
   - `./scripts/check.sh` — `ruff` + `pytest` + 실제 홈 디렉터리 오프스크린 스모크/성능 체크
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 옵션 시 `/Applications/commander.app` 재빌드·설치·실행)

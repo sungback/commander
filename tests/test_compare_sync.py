@@ -185,3 +185,137 @@ def test_scan_aborts_when_entry_stat_fails(pair, monkeypatch):
     monkeypatch.setattr(sync.os, "scandir", lambda p: BrokenScan() if p == left else real_scandir(p))
     with pytest.raises(OSError, match="stat failed"):
         sync.scan(left, right, mode="to_right", delete_extra=True)
+
+
+@pytest.mark.parametrize("side,change", [
+    ("source", "modify"), ("source", "replace"), ("source", "delete"),
+    ("destination", "modify"), ("destination", "replace"), ("destination", "delete"),
+])
+def test_apply_skips_file_changed_after_scan(tmp_path, side, change):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "changed.txt", "source", NEW)
+    _put(right / "changed.txt", "destination", OLD)
+    _put(left / "unchanged.txt", "copy me", NEW)
+    items = sync.scan(left, right, mode="to_right")
+    changed = (left if side == "source" else right) / "changed.txt"
+    if change == "modify":
+        changed.write_text("changed since scan")
+    elif change == "replace":
+        changed.unlink()
+        changed.write_text("replacement")
+    else:
+        changed.unlink()
+    before = changed.read_bytes() if changed.exists() else None
+    errors = []
+    sync.apply(items, left, right, on_error=lambda path, error: errors.append((path, error)))
+    assert [path.as_posix() for path, _ in errors] == ["changed.txt"]
+    assert (changed.read_bytes() if changed.exists() else None) == before
+    assert (right / "unchanged.txt").read_text() == "copy me"
+    if side == "source":
+        assert (right / "changed.txt").read_text() == "destination"
+
+
+def test_apply_skips_new_destination_after_scan(tmp_path):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "file.txt", "source")
+    right.mkdir()
+    items = sync.scan(left, right)
+    _put(right / "file.txt", "new destination")
+    errors = []
+    sync.apply(items, left, right, on_error=lambda p, e: errors.append((p, e)))
+    assert len(errors) == 1
+    assert (right / "file.txt").read_text() == "new destination"
+
+
+@pytest.mark.parametrize("action,change", [
+    ("copy", "add"), ("copy", "modify"), ("copy", "delete"),
+    ("delete", "add"), ("delete", "modify"), ("delete", "delete"),
+])
+def test_apply_skips_changed_one_sided_directory(tmp_path, action, change):
+    left, right = tmp_path / "left", tmp_path / "right"
+    left.mkdir()
+    right.mkdir()
+    folder = (left if action == "copy" else right) / "folder"
+    _put(folder / "sub" / "item.txt", "before")
+    items = sync.scan(left, right, mode="to_right", delete_extra=True, include_hidden=False)
+    child = folder / "sub" / "item.txt"
+    if change == "add":
+        _put(folder / "sub" / ".new", "hidden")
+    elif change == "modify":
+        child.write_text("modified")
+    else:
+        child.unlink()
+    trashed, errors = [], []
+    sync.apply(items, left, right, trash=lambda paths: trashed.extend(paths),
+               on_error=lambda p, e: errors.append((p, e)))
+    assert len(errors) == 1
+    assert trashed == []
+    assert folder.exists()
+    if action == "copy":
+        assert not (right / "folder").exists()
+
+
+def test_apply_changed_delete_and_manual_direction_are_revalidated(tmp_path):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "both.txt", "left", NEW)
+    _put(right / "both.txt", "right", OLD)
+    _put(right / "extra.txt", "old")
+    items = sync.scan(left, right, mode="to_right", delete_extra=True)
+    next(item for item in items if item.rel == "both.txt").action = TO_LEFT
+    (right / "both.txt").write_text("new right")
+    (right / "extra.txt").write_text("new extra")
+    errors, trashed = [], []
+    sync.apply(items, left, right, on_error=lambda p, e: errors.append(p),
+               trash=lambda paths: trashed.extend(paths))
+    assert {p.as_posix() for p in errors} == {"both.txt", "extra.txt"}
+    assert trashed == []
+    assert (left / "both.txt").read_text() == "left"
+    assert (right / "extra.txt").read_text() == "new extra"
+
+
+def test_apply_changed_item_without_error_callback_raises(tmp_path):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "file", "source")
+    right.mkdir()
+    items = sync.scan(left, right)
+    _put(right / "file", "new destination")
+    with pytest.raises((OSError, ValueError)):
+        sync.apply(items, left, right)
+    assert (right / "file").read_text() == "new destination"
+
+
+def test_apply_skips_changed_descendant_replaced_by_symlink(tmp_path):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "folder" / "child", "original")
+    right.mkdir()
+    items = sync.scan(left, right)
+    child = left / "folder" / "child"
+    child.unlink()
+    try:
+        child.symlink_to(right, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unavailable")
+    errors = []
+    sync.apply(items, left, right, on_error=lambda p, e: errors.append((p, e)))
+    assert len(errors) == 1
+    assert not (right / "folder").exists()
+
+
+def test_apply_skips_item_when_subtree_cannot_be_rechecked(tmp_path, monkeypatch):
+    left, right = tmp_path / "left", tmp_path / "right"
+    _put(left / "folder" / "child", "source")
+    right.mkdir()
+    items = sync.scan(left, right)
+    real_scandir = os.scandir
+
+    def fail_scandir(path):
+        if os.fspath(path) == os.fspath(left / "folder"):
+            raise PermissionError("cannot read folder")
+        return real_scandir(path)
+
+    monkeypatch.setattr(sync.os, "scandir", fail_scandir)
+    errors = []
+    sync.apply(items, left, right, on_error=lambda p, e: errors.append((p, e)))
+    assert len(errors) == 1
+    assert isinstance(errors[0][1], OSError)
+    assert not (right / "folder").exists()

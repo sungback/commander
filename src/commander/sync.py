@@ -2,7 +2,7 @@
 import os
 import stat
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ops
@@ -18,6 +18,7 @@ class Info:
     is_dir: bool
     size: int
     mtime: float
+    signature: tuple[int, ...] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -26,6 +27,85 @@ class Item:
     left: Info | None
     right: Info | None
     action: str
+    _left_state: tuple | None = field(default=None, repr=False, compare=False)
+    _right_state: tuple | None = field(default=None, repr=False, compare=False)
+    _left_parents: tuple | None = field(default=None, repr=False, compare=False)
+    _right_parents: tuple | None = field(default=None, repr=False, compare=False)
+
+
+class StalePlanError(ValueError):
+    """The filesystem no longer matches the reviewed synchronization plan."""
+
+
+def _signature(st: os.stat_result) -> tuple[int, ...]:
+    return (st.st_mode, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _snapshot(path: Path, control: Control | None) -> tuple:
+    """Capture a tree without following links; errors other than absence are fatal."""
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return (None,)
+    entries = [("", _signature(st))]
+    if stat.S_ISDIR(st.st_mode):
+        stack = [(path, "")]
+        while stack:
+            if control:
+                control.checkpoint()
+            folder, rel = stack.pop()
+            with os.scandir(folder) as it:
+                children = sorted(it, key=lambda e: e.name)
+            for entry in children:
+                if control:
+                    control.checkpoint()
+                child_rel = f"{rel}/{entry.name}" if rel else entry.name
+                child_stat = entry.stat(follow_symlinks=False)
+                entries.append((child_rel, _signature(child_stat)))
+                if stat.S_ISDIR(child_stat.st_mode):
+                    stack.append((Path(entry.path), child_rel))
+    return tuple(sorted(entries))
+
+
+def _parents(root: Path, rel: str) -> tuple:
+    """Capture parent identity, ignoring timestamps changed by our own operations."""
+    result = []
+    current = root
+    for part in (None, *rel.split("/")[:-1]):
+        if part is not None:
+            current = current / part
+        st = current.lstat()
+        if not stat.S_ISDIR(st.st_mode):
+            raise StalePlanError(f"parent is no longer a directory: {current}; compare again")
+        result.append((st.st_dev, st.st_ino))
+    return tuple(result)
+
+
+def _validate_rel(rel: str) -> None:
+    if (not rel or "\\" in rel or "\0" in rel or
+            any(part in ("", ".", "..") for part in rel.split("/")) or
+            Path(rel).is_absolute() or Path(rel).drive):
+        raise ValueError(f"unsafe relative path: {rel}")
+
+
+def _check_item(it: Item, left: Path, right: Path, control: Control) -> None:
+    _validate_rel(it.rel)
+    if it._left_state is None or it._right_state is None:
+        # A fabricated plan must not be able to overwrite an unreviewed item.
+        src = (left if it.action == TO_RIGHT else right) / it.rel
+        if it.action in (TO_RIGHT, TO_LEFT) and not src.exists():
+            raise FileNotFoundError(src)
+        raise StalePlanError("item has no comparison snapshot; compare again")
+    for root, expected, parents in ((left, it._left_state, it._left_parents),
+                                    (right, it._right_state, it._right_parents)):
+        try:
+            if expected != (None,) and not (stat.S_ISDIR(expected[0][1][0]) or
+                                             stat.S_ISREG(expected[0][1][0])):
+                raise StalePlanError(f"unsupported item in comparison: {it.rel}; compare again")
+            if _parents(root, it.rel) != parents or _snapshot(root / it.rel, control) != expected:
+                raise StalePlanError(f"item changed since comparison: {it.rel}; compare again")
+        except FileNotFoundError as exc:
+            raise StalePlanError(f"parent changed since comparison: {it.rel}; compare again") from exc
 
 
 def check_roots(left: Path, right: Path) -> None:
@@ -46,7 +126,7 @@ def _listing(folder: Path, include_hidden: bool) -> dict[str, Info]:
             is_dir = stat.S_ISDIR(st.st_mode)
             if not is_dir and not stat.S_ISREG(st.st_mode):
                 continue  # symlinks, sockets, FIFOs, devices
-            out[e.name] = Info(is_dir, 0 if is_dir else st.st_size, st.st_mtime)
+            out[e.name] = Info(is_dir, 0 if is_dir else st.st_size, st.st_mtime, _signature(st))
     return out
 
 
@@ -72,7 +152,7 @@ def scan(left: Path, right: Path, mode: str = "both", delete_extra: bool = False
     """
     if mode not in MODES:
         raise ValueError(f"unknown mode: {mode}")
-    left, right = Path(left), Path(right)
+    left, right = Path(left).resolve(), Path(right).resolve()
     check_roots(left, right)
     items: list[Item] = []
     stack = [""]
@@ -86,15 +166,24 @@ def scan(left: Path, right: Path, mode: str = "both", delete_extra: bool = False
         for name in sorted(set(l_items) | set(r_items), key=str.lower):
             rel = f"{rel_dir}/{name}" if rel_dir else name
             li, ri = l_items.get(name), r_items.get(name)
-            if li is None or ri is None:
-                items.append(Item(rel, li, ri, _one_sided(mode, li is not None, delete_extra)))
-            elif li.is_dir and ri.is_dir:
+            if li is not None and ri is not None and li.is_dir and ri.is_dir:
                 subdirs.append(rel)
+                continue
+            ls, rs = _snapshot(left / rel, control), _snapshot(right / rel, control)
+            for info, snapshot in ((li, ls), (ri, rs)):
+                if info is not None and (snapshot == (None,) or snapshot[0][1] != info.signature):
+                    raise StalePlanError(f"item changed during comparison: {rel}; compare again")
+            lp, rp = _parents(left, rel), _parents(right, rel)
+            # An ignored link or special file on the other side is not a missing destination.
+            if (li is None and ls != (None,)) or (ri is None and rs != (None,)):
+                action = CONFLICT
+            elif li is None or ri is None:
+                action = _one_sided(mode, li is not None, delete_extra)
             elif li.is_dir != ri.is_dir:
-                items.append(Item(rel, li, ri, CONFLICT))
+                action = CONFLICT
             else:
-                items.append(Item(rel, li, ri, _file_action(left / rel, right / rel, li, ri,
-                                                            mode, by_content, control)))
+                action = _file_action(left / rel, right / rel, li, ri, mode, by_content, control)
+            items.append(Item(rel, li, ri, action, ls, rs, lp, rp))
         stack.extend(reversed(subdirs))
     return items
 
@@ -132,23 +221,33 @@ def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = 
           control: Control | None = None, on_error: ops.OnError | None = None,
           trash: Callable[..., None] = ops.trash) -> None:
     """Carry out the copy/delete actions of `items` (others are ignored). Deletions go to the trash."""
-    left, right = Path(left), Path(right)
+    left, right = Path(left).resolve(), Path(right).resolve()
     check_roots(left, right)
     stats = stats or Stats()
     control = control or Control()
     todo = [it for it in items if it.action in (TO_RIGHT, TO_LEFT, DEL_LEFT, DEL_RIGHT)]
+    valid = []
+    for it in todo:
+        control.checkpoint()
+        try:
+            _check_item(it, left, right, control)
+        except (OSError, ValueError) as e:
+            if on_error is None:
+                raise
+            on_error(Path(it.rel), e)
+        else:
+            valid.append(it)
     sources = [(left if it.action == TO_RIGHT else right) / it.rel
-               for it in todo if it.action in (TO_RIGHT, TO_LEFT)]
+               for it in valid if it.action in (TO_RIGHT, TO_LEFT)]
     stats.scanning = True
     stats.total_bytes, stats.total_items = measure(sources, control)
     stats.scanning = False
     run = _Run(False, lambda s, d: "overwrite", on_error, stats, control)
-    for it in todo:
+    for it in valid:
         control.checkpoint()
         stats.current = it.rel
         try:
-            if any(part in ("", ".", "..") for part in it.rel.split("/")):
-                raise ValueError(f"unsafe relative path: {it.rel}")
+            _check_item(it, left, right, control)
             if it.action in (DEL_LEFT, DEL_RIGHT):
                 trash([(left if it.action == DEL_LEFT else right) / it.rel])
                 continue

@@ -1162,9 +1162,18 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "폴더 동기화", "작업 큐가 변경되었습니다. 다시 비교하세요.")
             return
         plan = dlg.plan
+
+        def apply_plan(job):
+            def report_error(path, error):
+                if isinstance(error, sync.StalePlanError):
+                    error = ValueError("비교 이후 항목이 변경되어 건너뛰었습니다. 다시 비교하세요.")
+                job.on_error(path, error)
+
+            sync.apply(plan, left, right, job.stats, job.control, report_error)
+
         self.start_job(
             f"동기화: {left.name} ↔ {right.name} ({len(plan)}개 항목)",
-            lambda job: sync.apply(plan, left, right, job.stats, job.control, job.on_error),
+            apply_plan,
             reads=[], writes=[left, right])
 
     def diff_files(self) -> None:
