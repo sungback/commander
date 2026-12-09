@@ -336,6 +336,8 @@ class _View(QTreeView):
             self._tab._open(cur)
         elif key == Qt.Key_Backspace:
             self._tab.go_up()
+        elif key == Qt.Key_Escape and self._tab.dismiss_preview and self._tab.dismiss_preview():
+            pass
         elif key == Qt.Key_Escape and self._tab.filter_text:
             self._tab.clear_filter()
         elif key in _SELECT_KEYS and not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
@@ -343,7 +345,10 @@ class _View(QTreeView):
                 self._tab.invert_selection()
             else:
                 self._tab.prompt_select(select=key == Qt.Key_Plus)
-        elif key in (Qt.Key_Space, Qt.Key_Insert) and cur.isValid():
+        elif key == Qt.Key_Space and cur.isValid() and not e.modifiers():
+            if self._tab.preview_requested:
+                self._tab.preview_requested()
+        elif key == Qt.Key_Insert and cur.isValid():
             self.selectionModel().select(
                 cur, QItemSelectionModel.Toggle | QItemSelectionModel.Rows)
             below = self.indexBelow(cur)
@@ -372,6 +377,8 @@ class _Tab(QWidget):
         self.file_activated = None  # callback(Path): Enter / double-click on a local file
         self.context_requested = None  # callback(global QPoint): right-click in the list
         self.files_dropped = None  # callback(paths, target_dir, move): files dropped on the list
+        self.dismiss_preview = None
+        self.preview_requested = None
         self.current_changed = None  # callback(): the cursor moved to another row
         self.path_bar.returnPressed.connect(lambda: self.set_path(self.path_bar.text()))
         self.drive_box.currentIndexChanged.connect(self._on_drive_selected)
@@ -1033,9 +1040,11 @@ class FilePanel(QWidget):
     context_requested = Signal(object)  # global QPoint of a right-click in the list
     files_dropped = Signal(object, str, bool)  # paths, target folder, move
     current_changed = Signal()  # cursor row, folder or tab changed
+    preview_requested = Signal()
 
     def __init__(self, path: str):
         super().__init__()
+        self.dismiss_preview = None
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.setTabsClosable(True)
@@ -1091,6 +1100,8 @@ class FilePanel(QWidget):
         tab.file_activated = self.file_activated.emit
         tab.context_requested = self.context_requested.emit
         tab.files_dropped = self.files_dropped.emit
+        tab.dismiss_preview = lambda: self.dismiss_preview() if self.dismiss_preview else False
+        tab.preview_requested = self.preview_requested.emit
         tab.current_changed = self.current_changed.emit
         self.tabs.setCurrentIndex(self.tabs.addTab(tab, _title(path)))
         tab.view.setFocus()

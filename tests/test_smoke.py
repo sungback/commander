@@ -192,11 +192,11 @@ def test_keyboard_navigation(tmp_path):
     _wait(lambda: panel.model.index(row("sub").row(), 1, panel.view.rootIndex()).data() == "4 B")
     panel.view.setCurrentIndex(row("x.txt"))
     panel.view.clearSelection()  # setCurrentIndex selects the row itself
-    QTest.keyClick(panel.view, Qt.Key_Space)
+    QTest.keyClick(panel.view, Qt.Key_Insert)
     assert [p.name for p in panel.selected_paths()] == ["x.txt"]
     assert panel.status_bar.text().startswith("1 / 2개 선택 (1 B / 5 B) [")
     panel.view.setCurrentIndex(row("x.txt"))
-    QTest.keyClick(panel.view, Qt.Key_Space)
+    QTest.keyClick(panel.view, Qt.Key_Insert)
     assert panel.selected_paths() == []
     assert panel.status_bar.text().startswith("0 / 2개 선택 (0 B / 5 B) [")
     app.processEvents()
@@ -598,4 +598,23 @@ def test_install_korean_qt_texts():
     # Should not raise
     _install_korean_qt_texts(app)
 
+    app.processEvents()
+
+
+def test_space_preview_tracks_cursor_and_closes(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    app, win, folder, _ = _setup(tmp_path, monkeypatch)
+    panel = win.panels[0]
+    _select_file(win)
+    panel.view.clearSelection()
+    QTest.keyClick(panel.view, Qt.Key_Space)
+    assert win._space_preview.isVisible()
+    assert win._space_preview.preview.path == folder / "f.txt"
+    assert not panel.selected_paths()
+    QTest.keyClick(panel.view, Qt.Key_Escape)
+    assert not win._space_preview.isVisible()
+    assert win._space_preview.preview._reader is None
+    win.close()
     app.processEvents()

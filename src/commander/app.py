@@ -102,11 +102,15 @@ class MainWindow(UpdateActions, QMainWindow):
         home = str(Path.home())
         self.panels = [FilePanel(home), FilePanel(home)]
         self.splitter = QSplitter()
+        self._space_preview = None
         for p in self.panels:
+            p.dismiss_preview = self._dismiss_space_preview
             self.splitter.addWidget(p)
             p.file_activated.connect(self.open_default)
             p.current_changed.connect(lambda: self._quick_side is not None and self._quick_timer.start())
             p.current_changed.connect(self._update_prompt)
+            p.current_changed.connect(lambda panel=p: self._update_space_preview(panel))
+            p.preview_requested.connect(lambda panel=p: self._toggle_space_preview(panel))
             p.context_requested.connect(lambda pos, p=p: self.show_context_menu(p, pos))
             # Deferred: the confirmation dialog must not run inside the drag-and-drop event.
             p.files_dropped.connect(
@@ -496,6 +500,7 @@ class MainWindow(UpdateActions, QMainWindow):
             # 취소 요청 직후 창을 없애지 않고 실행 중인 작업이 끝날 시간을 준다.
             for job in list(self.jobs):
                 job.wait(5000)
+        self._dismiss_space_preview()
         self.save_state()
         ops.save_size_cache()
         super().closeEvent(event)
@@ -505,6 +510,9 @@ class MainWindow(UpdateActions, QMainWindow):
         for i, panel in enumerate(self.panels):
             if now is not None and panel.isAncestorOf(now):
                 self._active = i
+                if self._space_preview is not None and self._space_preview.isVisible():
+                    self._space_preview_panel = panel
+                    self._update_space_preview(panel)
 
     def active_index(self) -> int:
         return self._active
@@ -566,6 +574,40 @@ class MainWindow(UpdateActions, QMainWindow):
     def _refresh_flat(self) -> None:
         for panel in self.panels:
             panel.refresh_flat()
+
+    def _dismiss_space_preview(self) -> bool:
+        if self._space_preview is None or not self._space_preview.isVisible():
+            return False
+        self._space_preview.close()
+        return True
+
+    def _toggle_space_preview(self, panel) -> None:
+        if self._space_preview is not None and self._space_preview.isVisible():
+            self._space_preview.close()
+            return
+        from .viewer import SpacePreviewDialog
+
+        if self._space_preview is None:
+            self._space_preview = SpacePreviewDialog(self)
+        self._space_preview_panel = panel
+        self._space_preview.show()
+        self._update_space_preview(panel)
+        panel.view.setFocus()
+
+    def _update_space_preview(self, panel) -> None:
+        dialog = self._space_preview
+        if (dialog is None or not dialog.isVisible()
+                or getattr(self, "_space_preview_panel", None) is not panel):
+            return
+        path = panel.current_local_path()
+        if panel.in_archive or panel.in_remote:
+            dialog.preview.show_message("압축 파일·원격 항목은 미리 볼 수 없습니다.")
+        elif path is None:
+            dialog.preview.show_message("")
+        elif path.suffix.lower() in {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"}:
+            dialog.preview.show_message("이 문서 형식은 미리 볼 수 없습니다.", path.name)
+        else:
+            dialog.preview.show_path(path)
 
     def toggle_quick_view(self) -> bool:
         """Show a live preview of the file under the cursor in place of the inactive panel."""

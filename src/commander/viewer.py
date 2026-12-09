@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QDialog, QMessageBox, QPlainTextEdit, QVBoxLayout
 
@@ -17,6 +18,23 @@ def read_text(path: Path, strict: bool) -> str:
             raise ValueError("파일이 너무 커서 편집할 수 없습니다 (1MB 초과)")
         return data.decode("utf-8")  # UnicodeDecodeError is a ValueError
     return data[:MAX_BYTES].decode("utf-8", errors="replace")
+
+
+class SpacePreviewDialog(QDialog):
+    """Non-modal preview that leaves keyboard focus in the file list."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.Tool | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setWindowTitle("빠른 미리보기")
+        self.resize(800, 600)
+        self.preview = PreviewWidget(self)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.preview)
+
+    def closeEvent(self, event) -> None:
+        self.preview.show_message("")
+        super().closeEvent(event)
 
 
 class ViewerDialog(QDialog):
