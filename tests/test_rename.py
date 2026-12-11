@@ -35,6 +35,83 @@ def test_swap_works(tmp_path):
     assert a.read_text() == "b" and b.read_text() == "a"
 
 
+@pytest.mark.parametrize("failure_call", [2, 4])
+def test_failure_restores_originals(tmp_path, monkeypatch, failure_call):
+    a, b = _files(tmp_path, "a", "b")
+    real_rename = rename._rename_noreplace
+    calls = 0
+
+    def fail_once(src, dst):
+        nonlocal calls
+        calls += 1
+        if calls == failure_call:
+            raise PermissionError("injected failure")
+        real_rename(src, dst)
+
+    monkeypatch.setattr(rename, "_rename_noreplace", fail_once)
+    with pytest.raises(PermissionError, match="injected"):
+        rename.apply([(a, b), (b, a)])
+    assert {p.name: p.read_text() for p in tmp_path.iterdir()} == {"a": "a", "b": "b"}
+
+
+def test_concurrent_destination_preserved(tmp_path, monkeypatch):
+    (a,) = _files(tmp_path, "a")
+    target = tmp_path / "b"
+    real_rename = rename._rename_noreplace
+
+    def create_destination(src, dst):
+        if dst == target:
+            target.write_text("external")
+        real_rename(src, dst)
+
+    monkeypatch.setattr(rename, "_rename_noreplace", create_destination)
+    with pytest.raises(FileExistsError):
+        rename.apply([(a, target)])
+    assert a.read_text() == "a"
+    assert target.read_text() == "external"
+
+
+def test_rollback_failure_reports_recovery_path(tmp_path, monkeypatch):
+    (a,) = _files(tmp_path, "a")
+    target = tmp_path / "b"
+    real_rename = rename._rename_noreplace
+
+    def fail_after_staging(src, dst):
+        if src == a:
+            real_rename(src, dst)
+        else:
+            raise PermissionError("injected failure")
+
+    monkeypatch.setattr(rename, "_rename_noreplace", fail_after_staging)
+    with pytest.raises(OSError, match="could not restore original names") as exc:
+        rename.apply([(a, target)])
+    remaining, = tmp_path.iterdir()
+    assert remaining.read_text() == "a"
+    assert str(remaining) in str(exc.value)
+
+
+def test_existing_hardlink_is_not_a_case_alias(tmp_path):
+    import os
+
+    (a,) = _files(tmp_path, "a")
+    b = tmp_path / "b"
+    os.link(a, b)
+    with pytest.raises(FileExistsError):
+        rename.plan([a], "a", "b")
+
+
+def test_case_different_hardlinks_are_distinct_on_case_sensitive_filesystem(tmp_path):
+    import os
+
+    (a,) = _files(tmp_path, "a")
+    b = tmp_path / "A"
+    if b.exists():
+        pytest.skip("case insensitive filesystem")
+    os.link(a, b)
+    with pytest.raises(FileExistsError):
+        rename.plan([a], "a", "A")
+
+
 def test_collision_with_outside_file_rejected(tmp_path):
     a, _ = _files(tmp_path, "x1", "x2")
     with pytest.raises(FileExistsError):

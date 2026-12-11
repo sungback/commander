@@ -123,6 +123,160 @@ def test_overwrite_replaces_across_types(tree):
     assert (dst / "a.txt").read_text() == "aaa" and (dst / "d" / "b.txt").read_text() == "bb"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX symlinks")
+def test_link_creation_failure_preserves_existing_destination(tree, monkeypatch):
+    src, dst = tree
+    (src / "link").symlink_to("target")
+    (dst / "link").write_text("original")
+
+    def fail(*args, **kwargs):
+        raise OSError("link creation failed")
+
+    monkeypatch.setattr(transfer.os, "symlink", fail)
+    with pytest.raises(OSError, match="link creation failed"):
+        transfer.transfer([src / "link"], dst, on_conflict=lambda *_: "overwrite")
+    assert (dst / "link").read_text() == "original"
+    assert sorted(p.name for p in dst.iterdir()) == ["link"]
+
+
+@pytest.mark.parametrize("source_directory", [True, False])
+@pytest.mark.parametrize("failure", ["copy", "install"])
+def test_type_change_failure_preserves_destination(tree, monkeypatch, source_directory, failure):
+    src, dst = tree
+    source = src / ("d" if source_directory else "a.txt")
+    destination = dst / source.name
+    if source_directory:
+        destination.write_text("original")
+    else:
+        destination.mkdir()
+        (destination / "original").write_text("original")
+
+    if failure == "copy":
+        monkeypatch.setattr(transfer._Run, "_copy_file", lambda *_: (_ for _ in ()).throw(OSError("copy failed")))
+    else:
+        real_rename = transfer._rename_noreplace
+
+        def fail_install(a, b):
+            if os.fspath(a).endswith(os.sep + "new"):
+                raise OSError("install failed")
+            return real_rename(a, b)
+
+        monkeypatch.setattr(transfer, "_rename_noreplace", fail_install)
+    with pytest.raises(OSError):
+        transfer.transfer([source], dst, on_conflict=lambda *_: "overwrite")
+    original = destination if source_directory else destination / "original"
+    assert original.read_text() == "original"
+    assert source.exists()
+    assert sorted(p.name for p in dst.iterdir()) == [source.name]
+
+
+@pytest.mark.parametrize("source_directory", [True, False])
+def test_move_overwrite_across_types_removes_source_after_copy(tree, source_directory):
+    src, dst = tree
+    source = src / ("d" if source_directory else "a.txt")
+    destination = dst / source.name
+    if source_directory:
+        destination.write_text("old")
+    else:
+        destination.mkdir()
+    transfer.transfer([source], dst, move=True, on_conflict=lambda *_: "overwrite")
+    assert not source.exists()
+    assert (destination / "b.txt" if source_directory else destination).read_text() == (
+        "bb" if source_directory else "aaa")
+
+
+def test_type_change_retains_backup_when_restore_fails(tree, monkeypatch):
+    src, dst = tree
+    destination = dst / "d"
+    destination.write_text("original")
+    real_rename = transfer._rename_noreplace
+
+    def fail_install_and_restore(a, b):
+        if os.fspath(a).endswith((os.sep + "new", os.sep + "old")):
+            raise OSError("rename failed")
+        return real_rename(a, b)
+
+    monkeypatch.setattr(transfer, "_rename_noreplace", fail_install_and_restore)
+    with pytest.raises(OSError, match="backup retained at"):
+        transfer.transfer([src / "d"], dst, on_conflict=lambda *_: "overwrite")
+    backups = list(dst.glob(".commander-*/old"))
+    assert len(backups) == 1 and backups[0].read_text() == "original"
+    assert (src / "d" / "b.txt").read_text() == "bb"
+
+
+def test_type_change_concurrent_destination_keeps_both_items(tree, monkeypatch):
+    src, dst = tree
+    destination = dst / "d"
+    destination.write_text("original")
+    real_rename = transfer._rename_noreplace
+
+    def create_competing_file(a, b):
+        if os.fspath(a).endswith(os.sep + "new"):
+            destination.write_text("new external file")
+        return real_rename(a, b)
+
+    monkeypatch.setattr(transfer, "_rename_noreplace", create_competing_file)
+    with pytest.raises(OSError, match="backup retained at"):
+        transfer.transfer([src / "d"], dst, on_conflict=lambda *_: "overwrite")
+    assert destination.read_text() == "new external file"
+    backups = list(dst.glob(".commander-*/old"))
+    assert len(backups) == 1 and backups[0].read_text() == "original"
+    assert (src / "d" / "b.txt").read_text() == "bb"
+
+
+@pytest.mark.parametrize("change", ["new", "modified"])
+def test_type_change_move_source_change_during_copy_preserves_both(tree, monkeypatch, change):
+    src, dst = tree
+    destination = dst / "d"
+    destination.write_text("original destination")
+    real_copy = transfer._Run._copy_file
+    changed = False
+
+    def copy_and_change(run, source, target, st):
+        nonlocal changed
+        real_copy(run, source, target, st)
+        if not changed:
+            changed = True
+            if change == "new":
+                (src / "d" / "external").write_text("new external file")
+            else:
+                source.write_text("modified externally")
+
+    monkeypatch.setattr(transfer._Run, "_copy_file", copy_and_change)
+    with pytest.raises(OSError, match="source changed during copy"):
+        transfer.transfer([src / "d"], dst, move=True, on_conflict=lambda *_: "overwrite")
+    assert destination.read_text() == "original destination"
+    if change == "new":
+        assert (src / "d" / "external").read_text() == "new external file"
+    else:
+        assert any(p.read_text() == "modified externally" for p in (src / "d").rglob("*") if p.is_file())
+
+
+@pytest.mark.parametrize("change", ["new", "modified"])
+def test_type_change_move_preserves_source_changed_after_install(tree, monkeypatch, change):
+    src, dst = tree
+    destination = dst / "d"
+    destination.write_text("original destination")
+    real_rename = transfer._rename_noreplace
+
+    def install_and_change(a, b):
+        real_rename(a, b)
+        if os.fspath(a).endswith(os.sep + "new"):
+            if change == "new":
+                (src / "d" / "external").write_text("new external file")
+            else:
+                (src / "d" / "b.txt").write_text("modified externally")
+
+    monkeypatch.setattr(transfer, "_rename_noreplace", install_and_change)
+    with pytest.raises(OSError):
+        transfer.transfer([src / "d"], dst, move=True, on_conflict=lambda *_: "overwrite")
+    if change == "new":
+        assert (src / "d" / "external").read_text() == "new external file"
+    else:
+        assert (src / "d" / "b.txt").read_text() == "modified externally"
+    assert (destination / "b.txt").read_text() == "bb"
+
+
 def test_cancel_mid_file_leaves_no_partial_file(tree, monkeypatch):
     src, dst = tree
     monkeypatch.setattr(transfer, "CHUNK", 4)

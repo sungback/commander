@@ -96,4 +96,4 @@ def test_worker_uses_native_or_fallback(tmp_path, monkeypatch, native_result):
     elif native_result[1]:
         assert scans == [60] and cached == [(str(folder), 123)]
     else:
-        assert scans == [60] and cached == []
+        assert scans == [60] and cached == [] and emitted[-1] == -1

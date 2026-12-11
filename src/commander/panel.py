@@ -67,6 +67,12 @@ class _LocalModel(QFileSystemModel):
 
     def set_dir_size(self, path: str, size: int) -> None:
         key = ops.norm_key(path)
+        if size < 0:
+            self.dir_sizes.pop(key, None)
+            idx = self.index(path, 1)
+            if idx.isValid():
+                self.dataChanged.emit(idx, idx, [Qt.DisplayRole])
+            return
         if self.dir_sizes.get(key) == size:
             return
         self.dir_sizes[key] = size

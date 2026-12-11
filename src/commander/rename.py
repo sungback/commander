@@ -1,6 +1,8 @@
 """UI-independent batch rename."""
+import ctypes
 import os
 import re
+import sys
 import time
 import uuid
 from collections.abc import Iterable
@@ -32,7 +34,18 @@ def _validate(pairs: list[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
             raise ValueError(f"duplicate target: {dst.name}")
         seen.add(dst)
         seen.add(key)
-        if (dst.exists() or dst.is_symlink()) and dst not in srcs and not any(_same_file(dst, s) for s in srcs):
+        # 같은 inode인 별도의 하드 링크는 덮어써도 되는 대상이 아니다. 대소문자만
+        # 다른 경로가 동일한 항목을 가리키는 경우에만 이름 변경을 허용한다.
+        case_alias = False
+        if dst.exists() or dst.is_symlink():
+            try:
+                names = set(os.listdir(dst.parent))
+            except OSError:
+                names = {dst.name}  # 확인할 수 없으면 충돌로 취급한다.
+            case_alias = dst.name not in names and any(
+                dst.parent == s.parent and dst.name.casefold() == s.name.casefold()
+                and _same_file(dst, s) for s in srcs)
+        if (dst.exists() or dst.is_symlink()) and dst not in srcs and not case_alias:
             raise FileExistsError(dst)
     return pairs
 
@@ -134,12 +147,59 @@ def plan_names(paths: Iterable[Path], name_mask: str = "[N]", ext_mask: str = "[
     return _validate(pairs)
 
 
+def _rename_noreplace(src: Path, dst: Path) -> None:
+    """Atomically rename without replacing another process's newly created file."""
+    if sys.platform == "win32":
+        os.rename(src, dst)  # Windows rename fails when the destination exists.
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin":
+        function = getattr(libc, "renamex_np", None)
+        args = (os.fsencode(src), os.fsencode(dst), 0x00000004)  # RENAME_EXCL
+    elif sys.platform.startswith("linux"):
+        function = getattr(libc, "renameat2", None)
+        args = (-100, os.fsencode(src), -100, os.fsencode(dst), 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        function = None
+        args = ()
+    if function is None:
+        raise OSError("atomic non-overwriting rename is not supported on this platform")
+    if function(*args) != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(dst))
+
+
 def apply(pairs: list[tuple[Path, Path]]) -> None:
-    """Rename via temporary names so swaps and chains (a->b, b->c) work."""
-    tmp = []
-    for src, dst in pairs:
-        t = src.with_name(f".{uuid.uuid4().hex}.tmp")
-        src.rename(t)
-        tmp.append((t, dst))
-    for t, dst in tmp:
-        t.rename(dst)
+    """Rename a batch, restoring original names if any step fails when possible."""
+    _validate(pairs)  # The preview can become stale before the user confirms it.
+    staged: list[tuple[Path, Path, Path]] = []
+    completed: list[tuple[Path, Path, Path]] = []
+    try:
+        for src, dst in pairs:
+            temp = src.with_name(f".{uuid.uuid4().hex}.tmp")
+            _rename_noreplace(src, temp)
+            staged.append((src, temp, dst))
+        for entry in staged:
+            src, temp, dst = entry
+            _rename_noreplace(temp, dst)
+            completed.append(entry)
+    except OSError as error:
+        # 먼저 완료된 대상들을 임시 이름으로 되돌려 교환 관계의 원래 자리를 비운다.
+        locations = {src: temp for src, temp, _ in staged}
+        for src, temp, dst in reversed(completed):
+            try:
+                _rename_noreplace(dst, temp)
+            except OSError:
+                locations[src] = dst
+        for src, _temp, _dst in reversed(staged):
+            current = locations[src]
+            try:
+                _rename_noreplace(current, src)
+            except OSError:
+                pass
+            else:
+                del locations[src]
+        if locations:
+            remaining = ", ".join(f"{src} -> {current}" for src, current in locations.items())
+            raise OSError(f"{error}; could not restore original names: {remaining}") from error
+        raise

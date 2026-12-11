@@ -234,6 +234,9 @@ class DirSizeWorker(QThread):
             if not self._cancel and done:
                 ops.set_cached_size(path, size)
                 self.sized.emit(path, size)
+            elif not self._cancel:
+                # 부분 합계를 최종 크기처럼 남기지 않는다.
+                self.sized.emit(path, -1)
 
 
 class UpdateCheckWorker(QThread):

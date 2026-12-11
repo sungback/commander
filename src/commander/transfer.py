@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import ops
+from .rename import _rename_noreplace
 
 CHUNK = 1 << 20
 PART_SUFFIX = ".commander-part"
@@ -114,6 +115,36 @@ def _is_same_item(src: Path, dst: Path) -> bool:
         return src.resolve() == dst.resolve()
 
 
+def _move_snapshot(root: Path) -> dict[Path, tuple[int, int, int, int, int, int]]:
+    """Capture entries to remove after a staged move without following links."""
+    result = {}
+    stack = [root]
+    while stack:
+        path = stack.pop()
+        st = path.lstat()
+        result[path] = (st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if stat.S_ISDIR(st.st_mode):
+            with os.scandir(path) as entries:
+                stack.extend(Path(entry.path) for entry in entries)
+    return result
+
+
+def _remove_copied_source(snapshot: dict[Path, tuple[int, int, int, int, int, int]]) -> None:
+    """Remove only unchanged copied entries; never recurse through new children."""
+    for path, expected in reversed(list(snapshot.items())):
+        st = path.lstat()
+        current = (st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if stat.S_ISDIR(expected[2]):
+            # 자식 삭제로 폴더의 mtime/ctime이 달라지므로 동일한 폴더인지 확인한다.
+            if current[:3] != expected[:3]:
+                raise OSError(f"source changed after copy: {path}")
+            path.rmdir()  # 새 파일이 들어왔으면 폴더를 그대로 남긴다.
+        else:
+            if current != expected:
+                raise OSError(f"source changed after copy: {path}")
+            path.unlink()
+
+
 def transfer(srcs: Iterable[Path], dst_dir: Path, *, move: bool = False,
              duplicate: bool = False,
              on_conflict: ops.OnConflict | None = None, on_error: ops.OnError | None = None,
@@ -179,8 +210,6 @@ class _Run:
             raise FileExistsError(dst)
         if src.exists() and dst.exists() and os.path.samefile(src, dst):
             raise ValueError(f"source and destination are the same: {src}")
-        if _is_real_dir(dst) or _is_real_dir(src):
-            ops.remove(dst)  # type change (file <-> folder): the old item has to go first
         return dst
 
     def place(self, src: Path, dst: Path) -> None:
@@ -199,12 +228,45 @@ class _Run:
             if target is None:
                 self._account(src)
                 return
+            if target == dst and src_is_dir != _is_real_dir(dst):
+                self._replace_different_type(src, dst)
+                return
             dst = target
             exists = False
         if src_is_dir:
             self._place_dir(src, dst, merge=exists)
         else:
             self._place_file(src, dst)
+
+    def _replace_different_type(self, src: Path, dst: Path) -> None:
+        """Stage a complete copy before replacing a file with a folder or vice versa."""
+        stage = Path(tempfile.mkdtemp(prefix=".commander-", dir=dst.parent))
+        new, backup = stage / "new", stage / "old"
+        keep_backup = False
+        try:
+            snapshot = _move_snapshot(src) if self.move else None
+            # 오류를 계속 처리하면 불완전한 폴더로 기존 대상을 교체하므로 즉시 중단한다.
+            copy = _Run(False, None, None, self.stats, self.control)
+            copy.place(src, new)
+            self.control.checkpoint()
+            if snapshot is not None and _move_snapshot(src) != snapshot:
+                raise OSError(f"source changed during copy: {src}")
+            _rename_noreplace(dst, backup)
+            try:
+                _rename_noreplace(new, dst)
+            except BaseException:
+                try:
+                    _rename_noreplace(backup, dst)
+                except OSError as error:
+                    keep_backup = True
+                    raise OSError(f"could not restore destination; backup retained at {backup}") from error
+                raise
+            if self.move:
+                _remove_copied_source(snapshot)
+        finally:
+            if not keep_backup:
+                with suppress(OSError):
+                    shutil.rmtree(stage)
 
     def _place_dir(self, src: Path, dst: Path, merge: bool) -> None:
         if merge and os.path.samefile(src, dst):
@@ -275,14 +337,16 @@ class _Run:
         if stat.S_ISLNK(st.st_mode):
             # 링크는 대상 파일을 따라 복사하지 않고 링크 자체를 다시 만든다.
             link = os.readlink(src)
-            if dst.exists() or dst.is_symlink():
+            with tempfile.TemporaryDirectory(prefix=".commander-", dir=dst.parent) as tmp:
+                part = Path(tmp) / "link"
+                os.symlink(link, part, target_is_directory=src.is_dir())
+                self.control.checkpoint()
                 try:
-                    dst.unlink()
+                    os.replace(part, dst)
                 except PermissionError:
                     with suppress(OSError):
                         os.chmod(dst, stat.S_IWRITE)
-                    dst.unlink()
-            os.symlink(link, dst)
+                    os.replace(part, dst)
             return
         if not stat.S_ISREG(st.st_mode):
             raise OSError(f"unsupported file type: {src}")

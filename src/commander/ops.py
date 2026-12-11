@@ -12,7 +12,8 @@ from pathlib import Path
 
 Progress = Callable[[Path], None]
 
-CACHE_FILE = Path.home() / ".config" / "commander" / "dir_sizes.json"
+# 이전 캐시에는 오류를 무시한 부분 합계가 있을 수 있어 새 캐시를 사용한다.
+CACHE_FILE = Path.home() / ".config" / "commander" / "dir_sizes_v2.json"
 _cache_lock = threading.Lock()
 _size_cache: dict[str, int] = {}
 _cache_dirty = False
@@ -247,7 +248,7 @@ def dir_size(path: Path, cancel: Callable[[], bool] | None = None,
              cache_max_depth: int = 3) -> tuple[int, bool]:
     """(total_bytes, complete) of regular files under `path` (does not follow symlinks).
 
-    When a full scan (`max_dirs is None`) completes without cancellation, also caches
+    When a full scan (`max_dirs is None`) completes without cancellation or I/O errors, caches
     exact subtree sizes for `path` and its descendants up to `cache_max_depth`.
     """
     root_str = os.fspath(path)
@@ -257,6 +258,7 @@ def dir_size(path: Path, cancel: Callable[[], bool] | None = None,
     post_order: list[tuple[str, int, list[str], int]] = []
     stack: list[tuple[str, int]] = [(root_str, 0)]
     record_subtrees = max_dirs is None
+    failed = False
     while stack:
         if cancel and cancel():
             return total, False
@@ -284,12 +286,16 @@ def dir_size(path: Path, cancel: Callable[[], bool] | None = None,
                                 last = time.monotonic()
                                 on_progress(total)
                     except OSError:
+                        failed = True
                         continue
         except OSError:
+            failed = True
             continue
         if record_subtrees and depth <= cache_max_depth:
             post_order.append((cur, own_files, children, depth))
 
+    if failed:
+        return total, False
     if record_subtrees:
         sub_totals: dict[str, int] = {}
         for cur, own_files, children, depth in reversed(post_order):

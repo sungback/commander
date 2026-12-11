@@ -333,3 +333,109 @@ def test_ui_update_check_failure_is_silent_only_for_automatic_checks(monkeypatch
         assert win._update_worker is None
         assert errors == ([] if silent else ["OSError: network unavailable"])
     win.close()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="requires a POSIX shell")
+@pytest.mark.parametrize("failure", ["copy", "backup", "install", "none"])
+def test_macos_update_preserves_existing_app_on_move_failure(tmp_path, monkeypatch, failure):
+    import subprocess
+
+    staged = tmp_path / "stage" / "extracted" / "commander.app"
+    staged.mkdir(parents=True)
+    (staged / "version").write_text("new")
+    target = tmp_path / "Applications" / "commander.app"
+    target.mkdir(parents=True)
+    (target / "version").write_text("old")
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    (binaries / "open").write_text("#!/bin/sh\nexit 0\n")
+    (binaries / "ditto").write_text(
+        '#!/bin/sh\n'
+        'if [ "$FAIL_MOVE" = copy ]; then mkdir -p "$2"; exit 1; fi\n'
+        'exec /bin/cp -R "$1" "$2"\n'
+    )
+    (binaries / "mv").write_text(
+        '#!/bin/sh\n'
+        'if [ "$FAIL_MOVE" = backup ] && [ "$1" = "$TARGET" ]; then exit 1; fi\n'
+        'case "$1" in */new.app) [ "$FAIL_MOVE" = install ] && exit 1;; esac\n'
+        'exec /bin/mv "$@"\n'
+    )
+    for executable in binaries.iterdir():
+        executable.chmod(0o755)
+    calls = []
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "Popen", lambda cmd, **_kwargs: calls.append(cmd))
+        updater.apply_update_and_restart(staged, target, platform="darwin", pid=99999999)
+    env = os.environ | {"PATH": f"{binaries}:{os.environ['PATH']}", "FAIL_MOVE": failure,
+                        "TARGET": str(target), "STAGED": str(staged)}
+    subprocess.run(calls[0], env=env, timeout=10, check=failure not in ("backup", "copy"))
+    assert (target / "version").read_text() == ("new" if failure == "none" else "old")
+    assert not (target / "commander.app").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows PowerShell")
+@pytest.mark.parametrize("failure", ["none", "copy", "backup", "install", "restore", "remove"])
+def test_windows_helper_preserves_install_and_backup_on_failure(tmp_path, monkeypatch, failure):
+    import subprocess
+
+    stage = tmp_path / "stage with spaces" / "extracted" / "commander"
+    target = tmp_path / "app with spaces"
+    for root, version in ((stage, "new"), (target, "old")):
+        (root / "_internal").mkdir(parents=True)
+        (root / "commander.exe").write_text(version)
+        (root / "_internal" / "version").write_text(version)
+    commands = []
+
+    class DummyProc:
+        def poll(self):
+            return None
+
+    def fake_popen(cmd, **_kwargs):
+        commands.append(cmd)
+        (Path(cmd[-1]) / updater.HELPER_MARKER).touch()
+        return DummyProc()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "Popen", fake_popen)
+        updater.apply_update_and_restart(stage, target, platform="win32", pid=99999999)
+    script = Path(commands[0][commands[0].index("-File") + 1])
+    original = script.read_text(encoding="utf-8-sig")
+    line, body = original.split("\n", 1)
+    harness = r'''
+function Start-Sleep { param($Seconds) }
+function Start-Process { param($FilePath, $WorkingDirectory) }
+function robocopy.exe {
+    param($source, $dest)
+    if ($source -ne $env:TEST_STAGE -or $dest -notlike '*app with spaces*') { throw 'bad arguments' }
+    if ($env:TEST_FAILURE -eq 'copy') { $global:LASTEXITCODE = 8; return }
+    Copy-Item -Path (Join-Path $source '*') -Destination $dest -Recurse -Force
+    $global:LASTEXITCODE = 1
+}
+function Move-Item {
+    [CmdletBinding()]
+    param([string]$LiteralPath, [string]$Destination)
+    if ($env:TEST_FAILURE -eq 'backup' -and $LiteralPath -eq (Join-Path $env:TEST_TARGET '_internal')) { throw 'backup failed' }
+    if ($env:TEST_FAILURE -in @('install', 'restore', 'remove') -and $LiteralPath -like '*\new\_internal') { throw 'install failed' }
+    if ($env:TEST_FAILURE -eq 'restore' -and $LiteralPath -like '*\backup\commander.exe') { throw 'restore failed' }
+    Microsoft.PowerShell.Management\Move-Item @PSBoundParameters
+}
+function Remove-Item {
+    [CmdletBinding()]
+    param([string]$LiteralPath, [switch]$Recurse, [switch]$Force)
+    if ($env:TEST_FAILURE -eq 'remove' -and $LiteralPath -eq (Join-Path $env:TEST_TARGET 'commander.exe')) { throw 'remove failed' }
+    Microsoft.PowerShell.Management\Remove-Item @PSBoundParameters
+}
+'''
+    script.write_text(line + "\n" + harness + body, encoding="utf-8-sig")
+    env = os.environ | {"TEST_STAGE": str(stage), "TEST_TARGET": str(target), "TEST_FAILURE": failure}
+    subprocess.run(commands[0][:1] + ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                      "-File", str(script), "99999999", str(stage), str(target),
+                                      str(stage.parent.parent)], env=env, timeout=30, check=True)
+    if failure in ("restore", "remove"):
+        backups = list(target.glob(".commander-update-*/backup/commander.exe"))
+        assert len(backups) == 1 and backups[0].read_text() == "old"
+    else:
+        version = "new" if failure == "none" else "old"
+        assert (target / "commander.exe").read_text() == version
+        assert (target / "_internal" / "version").read_text() == version
+        assert not list(target.glob(".commander-update-*"))

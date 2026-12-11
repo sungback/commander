@@ -95,6 +95,24 @@ def test_dir_size_and_format(tree, tmp_path):
     assert ops.format_size(1024 * 1024) == "1.0 MB"
 
 
+def test_dir_size_does_not_cache_incomplete_scan(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    blocked = root / "blocked"
+    blocked.mkdir(parents=True)
+    (root / "file").write_bytes(b"123")
+    real_scandir = ops.os.scandir
+
+    def scandir(path):
+        if str(path) == str(blocked):
+            raise PermissionError("denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(ops.os, "scandir", scandir)
+    assert ops.dir_size(root) == (3, False)
+    assert ops.get_cached_size(root) is None
+    assert ops.get_cached_size(blocked) is None
+
+
 def test_same_file_is_never_overwritten(tree):
     src, _dst = tree
     with pytest.raises(ValueError):
