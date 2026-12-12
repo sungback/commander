@@ -1,4 +1,5 @@
 """Synchronize two folders: compare, review the plan, then hand the checked items back."""
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -33,6 +34,35 @@ def _info(info: sync.Info | None) -> str:
     return f"<폴더>  {when}" if info.is_dir else f"{ops.format_size(info.size)}  {when}"
 
 
+def _risk_summary(items: list[sync.Item]) -> tuple[int, int, int, int]:
+    """Count selected destination items and their logical file bytes at comparison time."""
+    deletes = delete_bytes = overwrites = overwrite_bytes = 0
+    for it in items:
+        if it.action in (sync.DEL_LEFT, sync.DEL_RIGHT):
+            info = it.left if it.action == sync.DEL_LEFT else it.right
+            state = it._left_state if it.action == sync.DEL_LEFT else it._right_state
+            kind = "delete"
+        elif it.action in (sync.TO_RIGHT, sync.TO_LEFT):
+            info = it.right if it.action == sync.TO_RIGHT else it.left
+            state = it._right_state if it.action == sync.TO_RIGHT else it._left_state
+            kind = "overwrite"
+        else:
+            continue
+        if info is None:
+            continue
+        # 스캔한 폴더의 스냅샷은 숨김 파일을 포함한 전체 내용을 담는다.
+        # 휴지통 이동이나 종류 교체는 폴더 전체에 영향을 주기 때문이다.
+        size = (sum(sig[3] for _, sig in state if stat.S_ISREG(sig[0]))
+                if state and state != (None,) else info.size)
+        if kind == "delete":
+            deletes += 1
+            delete_bytes += size
+        else:
+            overwrites += 1
+            overwrite_bytes += size
+    return deletes, delete_bytes, overwrites, overwrite_bytes
+
+
 class _ScanThread(QThread):
     def __init__(self, parent, **kwargs):
         super().__init__(parent)
@@ -60,6 +90,7 @@ class SyncDialog(QDialog):
         self.plan: list[sync.Item] = []
         self._unchecked: set[str] = set()  # rows the user excluded; survives re-filtering
         self._scan: _ScanThread | None = None
+        self.scan_options: dict | None = None
         self.setWindowTitle("폴더 동기화")
         self.resize(980, 600)
 
@@ -96,6 +127,9 @@ class SyncDialog(QDialog):
         self.sync_btn = QPushButton("동기화")
         self.sync_btn.setEnabled(False)
         self.sync_btn.clicked.connect(self._confirm)
+        self.mode.currentIndexChanged.connect(self._options_changed)
+        for option in (self.delete_extra, self.by_content, self.hidden):
+            option.toggled.connect(self._options_changed)
         close_btn = QPushButton("닫기")
         close_btn.clicked.connect(self.reject)
 
@@ -125,14 +159,34 @@ class SyncDialog(QDialog):
         if not one_way:
             self.delete_extra.setChecked(False)
 
+    def restore_scan_options(self, options: dict) -> None:
+        """Restore the options used by the last reviewed scan, without reusing its plan."""
+        self.mode.setCurrentIndex(self.mode.findData(options["mode"]))
+        self.delete_extra.setChecked(options["delete_extra"])
+        self.by_content.setChecked(options["by_content"])
+        self.hidden.setChecked(options["include_hidden"])
+
+    def _options_changed(self, *_args) -> None:
+        # 계획은 특정 옵션으로 비교한 결과이므로 옵션을 바꾸면 재사용할 수 없다.
+        self.items = []
+        self.plan = []
+        self.scan_options = None
+        self._unchecked.clear()
+        self.tree.clear()
+        self.sync_btn.setEnabled(False)
+        self.summary.setText("옵션이 변경되었습니다. 다시 비교하세요.")
+
     def start_scan(self) -> None:
         if self._scan is not None:
             return
         self.items = []
         self.plan = []
+        self.scan_options = None
         self._unchecked.clear()
         self.tree.clear()
         self.compare_btn.setEnabled(False)
+        for option in (self.mode, self.delete_extra, self.by_content, self.hidden):
+            option.setEnabled(False)
         self.sync_btn.setEnabled(False)
         self.summary.setText("비교 중...")
         self._scan = _ScanThread(
@@ -146,12 +200,17 @@ class SyncDialog(QDialog):
         scan, self._scan = self._scan, None
         scan.deleteLater()
         self.compare_btn.setEnabled(True)
+        for option in (self.mode, self.by_content, self.hidden):
+            option.setEnabled(True)
+        self._mode_changed()
         if scan.error:
             self.summary.setText(scan.error)
             return
         if scan.items is None:
             return  # cancelled
         self.items = scan.items
+        self.scan_options = {key: scan.kwargs[key]
+                             for key in ("mode", "delete_extra", "by_content", "include_hidden")}
         self._unchecked.clear()
         self._fill()
 
@@ -217,10 +276,12 @@ class SyncDialog(QDialog):
     def _confirm(self) -> None:
         plan = self.checked_items()
         c = sync.summarize(plan)
-        deletes = c[sync.DEL_LEFT] + c[sync.DEL_RIGHT]
-        text = (f"오른쪽으로 복사 {c[sync.TO_RIGHT]}개, 왼쪽으로 복사 {c[sync.TO_LEFT]}개"
-                + (f", 휴지통으로 삭제 {deletes}개" if deletes else "")
-                + "\n같은 이름의 기존 파일은 덮어씁니다. 진행할까요?")
+        deletes, delete_bytes, overwrites, overwrite_bytes = _risk_summary(plan)
+        text = (f"오른쪽으로 복사 {c[sync.TO_RIGHT]}개, 왼쪽으로 복사 {c[sync.TO_LEFT]}개\n\n"
+                f"휴지통으로 삭제: {deletes}개 항목 ({ops.format_size(delete_bytes)})\n"
+                f"기존 항목 덮어쓰기: {overwrites}개 항목 ({ops.format_size(overwrite_bytes)})\n\n"
+                "용량은 비교 시점의 대상 파일 기준이며, 폴더는 내부 파일의 합계입니다.\n"
+                "진행할까요?")
         if QMessageBox.question(self, "폴더 동기화", text) != QMessageBox.Yes:
             return
         self.plan = plan

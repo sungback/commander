@@ -315,6 +315,11 @@ def test_sync_reports_changed_plan_in_job_warning(tmp_path, monkeypatch):
     _put(a / "other.txt", "other", NEW)
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+    questions = []
+    def question(*args):
+        questions.append(args[1])
+        return QMessageBox.No if args[1] == "폴더 다시 비교" else QMessageBox.Yes
+    monkeypatch.setattr(QMessageBox, "question", question)
 
     def drive(self):
         self.start_scan()
@@ -331,3 +336,82 @@ def test_sync_reports_changed_plan_in_job_warning(tmp_path, monkeypatch):
     assert len(warnings) == 1
     assert "changed.txt" in warnings[0]
     assert "다시 비교" in warnings[0]
+    assert "폴더 다시 비교" in questions
+
+
+def test_sync_confirm_summarizes_selected_destination_bytes(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    from commander.sync_dialog import SyncDialog
+
+    win, a, b = _win(tmp_path, monkeypatch)
+    _put(a / "replace.txt", "new file", NEW)
+    _put(b / "replace.txt", "old", OLD)
+    _put(b / "remove" / "inside.txt", "12345", OLD)
+    _put(b / "remove" / ".hidden", "12", OLD)
+    _put(b / "ignored.txt", "unused", OLD)
+    dlg = SyncDialog(a, b, parent=win)
+    dlg.mode.setCurrentIndex(1)
+    dlg.delete_extra.setChecked(True)
+    dlg.start_scan()
+    _wait(lambda: dlg._scan is None and dlg.items)
+    rows = {dlg.tree.topLevelItem(i).text(0): dlg.tree.topLevelItem(i)
+            for i in range(dlg.tree.topLevelItemCount())}
+    rows["ignored.txt"].setCheckState(0, Qt.Unchecked)
+    messages = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: messages.append(args[2]) or QMessageBox.No)
+    dlg._confirm()
+    assert "휴지통으로 삭제: 1개 항목 (7 B)" in messages[0]
+    assert "기존 항목 덮어쓰기: 1개 항목 (3 B)" in messages[0]
+    assert not dlg.plan
+    dlg.close()
+
+
+def test_sync_stale_offer_reopens_original_roots(tmp_path, monkeypatch):
+    from commander.sync_dialog import SyncDialog
+
+    win, a, b = _win(tmp_path, monkeypatch)
+    _put(a / "changed.txt", "source", NEW)
+    _put(b / "changed.txt", "destination", OLD)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_: None)
+    dialogs = []
+
+    def drive(self):
+        dialogs.append((self.left, self.right))
+        if len(dialogs) == 1:
+            self.mode.setCurrentIndex(1)
+            self.delete_extra.setChecked(True)
+            self.by_content.setChecked(True)
+            self.hidden.setChecked(True)
+            self.start_scan()
+            _wait(lambda: self._scan is None and self.items)
+            self._confirm()
+            (b / "changed.txt").write_text("changed after review")
+        else:
+            assert self.mode.currentData() == "to_right"
+            assert self.delete_extra.isChecked()
+            assert self.by_content.isChecked()
+            assert self.hidden.isChecked()
+        return self.result()
+
+    monkeypatch.setattr(SyncDialog, "exec", drive)
+    win.sync_dirs()
+    _idle(win)
+    assert dialogs == [(a, b), (a, b)]
+    assert (b / "changed.txt").read_text() == "changed after review"
+
+
+def test_sync_option_change_invalidates_existing_plan(tmp_path, monkeypatch):
+    from commander.sync_dialog import SyncDialog
+
+    win, a, b = _win(tmp_path, monkeypatch)
+    _sync_tree(a, b)
+    dlg = SyncDialog(a, b, parent=win)
+    dlg.start_scan()
+    _wait(lambda: dlg._scan is None and dlg.items)
+    assert dlg.scan_options is not None and dlg.sync_btn.isEnabled()
+    dlg.by_content.setChecked(True)
+    assert dlg.scan_options is None and not dlg.sync_btn.isEnabled()
+    assert dlg.checked_items() == [] and dlg.plan == []
+    assert "다시 비교" in dlg.summary.text()
+    dlg.close()

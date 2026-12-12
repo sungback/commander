@@ -31,6 +31,14 @@ jobs:
       - name: Package Windows executable
         shell: pwsh
         run: ./packaging/build_win.ps1
+      - name: Verify PDF runtime is bundled
+        shell: pwsh
+        run: |
+          foreach ($name in @('Qt6Pdf.dll', 'Qt6PdfWidgets.dll')) {
+            if (-not (Get-ChildItem dist/commander -Recurse -Filter $name)) {
+              throw "$name is missing from the Windows package"
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: commander-win64
@@ -83,6 +91,11 @@ jobs:
           echo "CODESIGN_IDENTITY=$SIGN_ID" >> "$GITHUB_ENV"
       - name: Package macOS app & DMG
         run: ./packaging/build_mac.sh
+      - name: Verify PDF runtime is bundled
+        run: |
+          for module in QtPdf QtPdfWidgets; do
+            test -n "$(find dist/commander.app -name "$module.framework" -print -quit)"
+          done
       - name: Verify macOS release signature
         if: startsWith(github.ref, 'refs/tags/v')
         run: |

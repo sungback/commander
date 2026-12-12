@@ -143,7 +143,8 @@ def _check(src: Path, dst_dir: Path) -> None:
 
 
 def _each(paths: Iterable[Path], action: Callable[[Path], None],
-          progress: Progress | None, on_error: OnError | None) -> None:
+          progress: Progress | None, on_error: OnError | None,
+          on_success: Progress | None = None) -> None:
     """Run `action` per path. With `on_error`, failures are reported and the rest continue."""
     for p in map(Path, paths):
         try:
@@ -152,6 +153,9 @@ def _each(paths: Iterable[Path], action: Callable[[Path], None],
             if on_error is None:
                 raise
             on_error(p, e)
+        else:
+            if on_success:
+                on_success(p)
         if progress:
             progress(p)
 
@@ -208,8 +212,8 @@ def remove(path: Path) -> None:
 
 
 def delete(paths: Iterable[Path], progress: Progress | None = None,
-           on_error: OnError | None = None) -> None:
-    _each(paths, remove, progress, on_error)
+           on_error: OnError | None = None, on_success: Progress | None = None) -> None:
+    _each(paths, remove, progress, on_error, on_success)
 
 
 def _move_to_trash(path: Path) -> bool:
@@ -220,7 +224,8 @@ def _move_to_trash(path: Path) -> bool:
 
 def trash(paths: Iterable[Path], progress: Progress | None = None,
           on_error: OnError | None = None,
-          trasher: Callable[[Path], bool] | None = None) -> None:
+          trasher: Callable[[Path], bool] | None = None,
+          on_success: Progress | None = None) -> None:
     """Move paths to the OS trash / recycle bin (recoverable, unlike `delete`)."""
     send = trasher or _move_to_trash
 
@@ -231,7 +236,7 @@ def trash(paths: Iterable[Path], progress: Progress | None = None,
             raise OSError(f"could not move to trash: {p}")
         invalidate_size_cache(p)
 
-    _each(paths, one, progress, on_error)
+    _each(paths, one, progress, on_error, on_success)
 
 
 def make_dir(parent: Path, name: str) -> Path:

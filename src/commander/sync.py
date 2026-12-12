@@ -225,7 +225,7 @@ def summarize(items: Iterable[Item]) -> dict[str, int]:
 
 def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = None,
           control: Control | None = None, on_error: ops.OnError | None = None,
-          trash: Callable[..., None] = ops.trash) -> None:
+          trash: Callable[..., None] = ops.trash, on_result=None) -> None:
     """Carry out the copy/delete actions of `items` (others are ignored). Deletions go to the trash."""
     left, right = Path(left).resolve(), Path(right).resolve()
     check_roots(left, right)
@@ -249,7 +249,7 @@ def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = 
     stats.scanning = True
     stats.total_bytes, stats.total_items = measure(sources, control)
     stats.scanning = False
-    run = _Run(False, lambda s, d: "overwrite", on_error, stats, control)
+    run = _Run(False, lambda s, d: "overwrite", on_error, stats, control, on_result)
     for it in valid:
         control.checkpoint()
         stats.current = it.rel
@@ -257,7 +257,10 @@ def apply(items: Iterable[Item], left: Path, right: Path, stats: Stats | None = 
             # 크기 계산이나 앞선 작업 사이에도 파일이 바뀔 수 있어 실행 직전에 다시 확인한다.
             _check_item(it, left, right, control)
             if it.action in (DEL_LEFT, DEL_RIGHT):
-                trash([(left if it.action == DEL_LEFT else right) / it.rel])
+                target = (left if it.action == DEL_LEFT else right) / it.rel
+                trash([target])
+                if on_result:
+                    on_result("completed", target)
                 continue
             src_root, dst_root = (left, right) if it.action == TO_RIGHT else (right, left)
             dst = dst_root / it.rel

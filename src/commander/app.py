@@ -62,6 +62,7 @@ from .commands import default_commands, effective_shortcuts
 from .dialogs import TextDialog
 from .diff_dialog import DiffDialog
 from .duplicates_dialog import DuplicatesDialog
+from .job_history import JobHistoryDialog, JobReport
 from .panel import FilePanel
 from .preview_widget import PreviewWidget
 from .properties_dialog import ChangeAttributesDialog, PropertiesDialog
@@ -91,6 +92,7 @@ class MainWindow(UpdateActions, QMainWindow):
         self.resize(1100, 650)
         self._worker: Worker | None = None  # modal task (remote transfers)
         self.jobs: list[Job] = []  # non-modal background jobs shown in the queue panel
+        self.job_history: list[JobReport] = []
         self._job_callbacks = {}
         self._job_generation = 0
         self._conflicts: list[tuple[Job, str, str]] = []
@@ -194,6 +196,7 @@ class MainWindow(UpdateActions, QMainWindow):
             "command_line": self.focus_command_line, "connect": self.connect_ftp,
             "compare_dirs": self.compare_dirs, "sync": self.sync_dirs, "diff": self.diff_files,
             "duplicates": self.find_duplicates,
+            "job_history": self.show_job_history,
             "checksum": self.checksum, "verify": self.verify_checksum, "settings": self.open_settings,
         }
         self.actions_by_name: dict[str, QAction] = {}
@@ -425,22 +428,31 @@ class MainWindow(UpdateActions, QMainWindow):
             return
 
         def done(job: Job) -> None:
+            if job.result is None:
+                return
             code, output = job.result
             if output.strip() or code != 0:
                 TextDialog(f"$ {text}", output, self, summary=f"종료 코드 {code}").exec()
 
-        self.start_job(f"$ {text}", lambda job: shell.run_capture(text, cwd, job.control), on_done=done)
+        def run(job: Job):
+            result = shell.run_capture(text, cwd, job.control)
+            if result[0] != 0:
+                job.on_outcome_failure(f"명령 종료 코드: {result[0]}")
+            return result
+
+        self.start_job(f"$ {text}", run, on_done=done)
 
     def busy(self) -> bool:
         return bool(self.jobs) or self._worker is not None
 
     def start_job(self, title: str, run_fn, total_items: int = 0, on_done=None,
-                  reads=None, writes=None) -> Job:
+                  reads=None, writes=None, result_coverage="") -> Job:
         """Run `run_fn(job)` in the background; it appears in the queue panel until it ends.
 
         `on_done(job)` runs on the UI thread afterwards unless the job was cancelled.
         """
         job = Job(title, run_fn, total_items, self)
+        job.result_coverage = result_coverage
         self._job_generation += 1
         job.reads = None if reads is None else tuple(reads)
         job.writes = None if writes is None else tuple(writes)
@@ -461,17 +473,23 @@ class MainWindow(UpdateActions, QMainWindow):
             return
         self.jobs.remove(job)
         self._job_callbacks.pop(job, None)
+        self.job_history.append(JobReport.from_job(job))
+        del self.job_history[:-100]
         self.queue.remove(job)
         self._conflicts = [c for c in self._conflicts if c[0] is not job]
         errors = job.errors
         job.deleteLater()
         self._refresh_flat()
         if errors:
-            shown = "\n".join(errors[:10])
-            more = f"\n... (외 {len(errors) - 10}개)" if len(errors) > 10 else ""
-            QMessageBox.warning(self, job.title, f"{len(errors)}개 항목이 실패했습니다:\n\n{shown}{more}")
+            count = job.result_counts["failures"]
+            shown = "\n".join(errors)
+            more = f"\n... (외 {count - len(errors)}개)" if count > len(errors) else ""
+            QMessageBox.warning(self, job.title, f"{count}개 항목이 실패했습니다:\n\n{shown}{more}")
         if on_done and not job.cancelled:
             on_done(job)
+
+    def show_job_history(self) -> None:
+        JobHistoryDialog(self.job_history, self).exec()
 
     def _on_job_conflict(self, job: Job, src: str, dst: str) -> None:
         """Answer jobs' conflict questions one dialog at a time, even when several jobs ask."""
@@ -604,7 +622,7 @@ class MainWindow(UpdateActions, QMainWindow):
             dialog.preview.show_message("압축 파일·원격 항목은 미리 볼 수 없습니다.")
         elif path is None:
             dialog.preview.show_message("")
-        elif path.suffix.lower() in {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"}:
+        elif path.suffix.lower() in {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"}:
             dialog.preview.show_message("이 문서 형식은 미리 볼 수 없습니다.", path.name)
         else:
             dialog.preview.show_path(path)
@@ -946,8 +964,9 @@ class MainWindow(UpdateActions, QMainWindow):
         if src_panel.in_archive:
             self.start_job(
                 f"추출: {len(srcs)}개 항목 → {dst}",
-                lambda job: archive.extract(arc, srcs, dst, overwrite=overwrite, progress=job.on_item),
-                total_items=len(srcs), reads=[arc], writes=[dst])
+                lambda job: archive.extract(arc, srcs, dst, overwrite=overwrite,
+                                            progress=job.on_item_completed),
+                total_items=len(srcs), reads=[arc], writes=[dst], result_coverage="completed")
             return
         # Remote transfers stay modal: an FTP/SFTP connection cannot be shared with browsing.
         self._run_task(verb, len(srcs),
@@ -1001,8 +1020,9 @@ class MainWindow(UpdateActions, QMainWindow):
             job_title,
             lambda job: transfer.transfer(srcs, dst, move=move, duplicate=duplicate,
                                           on_conflict=job.ask, on_error=job.on_error,
+                                          on_result=job.on_transfer_result,
                                           stats=job.stats, control=job.control),
-            reads=srcs, writes=[dst, *srcs] if move else [dst])
+            reads=srcs, writes=[dst, *srcs] if move else [dst], result_coverage="all")
 
     def _resolve_conflicts(self, names: list[str], allow_rename: bool) -> dict[str, str] | None:
         """Ask what to do with each already-existing name; None means the user cancelled."""
@@ -1195,31 +1215,52 @@ class MainWindow(UpdateActions, QMainWindow):
         if self._both_local() is None:
             return
         left, right = (Path(p.current_path()) for p in self.panels)
+        self._sync_roots(left, right, self.panels[self.active_index()].show_hidden)
+
+    def _sync_roots(self, left: Path, right: Path, include_hidden: bool,
+                    options: dict | None = None) -> None:
+        """Review a fresh plan for these roots, including after a stale-plan error."""
+        if self.jobs:
+            QMessageBox.information(self, "폴더 동기화", "작업 큐가 비워진 후 동기화를 시작하세요.")
+            return
         generation = self._job_generation
         try:
             sync.check_roots(left, right)
         except (OSError, ValueError) as e:
             self._error(e)
             return
-        dlg = SyncDialog(left, right, self.panels[self.active_index()].show_hidden, self)
+        dlg = SyncDialog(left, right, include_hidden, self)
+        if options is not None:
+            dlg.restore_scan_options(options)
         if dlg.exec() != SyncDialog.Accepted or not dlg.plan:
             return
         if self.jobs or self._job_generation != generation:
             QMessageBox.information(self, "폴더 동기화", "작업 큐가 변경되었습니다. 다시 비교하세요.")
             return
         plan = dlg.plan
+        scan_options = dlg.scan_options
+        stale = []
 
         def apply_plan(job):
             def report_error(path, error):
                 if isinstance(error, sync.StalePlanError):
+                    stale.append(path)
                     error = ValueError("비교 이후 항목이 변경되어 건너뛰었습니다. 다시 비교하세요.")
                 job.on_error(path, error)
 
-            sync.apply(plan, left, right, job.stats, job.control, report_error)
+            sync.apply(plan, left, right, job.stats, job.control, report_error,
+                       on_result=job.on_transfer_result)
+
+        def offer_rescan(_job):
+            if stale and QMessageBox.question(
+                self, "폴더 다시 비교", "변경된 항목을 건너뛰었습니다. 두 폴더를 다시 비교할까요?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            ) == QMessageBox.Yes:
+                self._sync_roots(left, right, include_hidden, scan_options)
 
         self.start_job(
             f"동기화: {left.name} ↔ {right.name} ({len(plan)}개 항목)",
-            apply_plan,
+            apply_plan, on_done=offer_rescan, result_coverage="completed",
             reads=[], writes=[left, right])
 
     def diff_files(self) -> None:
@@ -1300,7 +1341,8 @@ class MainWindow(UpdateActions, QMainWindow):
         if self._ask("압축 해제", f"{path.name}을(를) 다음 폴더에 추출할까요?\n{dst}"):
             self.start_job("압축 해제", lambda job: archive.extract_all(
                 path, dst, on_conflict=job.ask, on_error=job.on_error,
-                stats=job.stats, control=job.control), reads=[path], writes=[dst])
+                on_result=job.on_transfer_result, stats=job.stats, control=job.control),
+                reads=[path], writes=[dst], result_coverage="all")
 
     def test_archive(self) -> None:
         path = self._single_file()
@@ -1337,8 +1379,9 @@ class MainWindow(UpdateActions, QMainWindow):
             return
         reads = [path for group in result.groups for path in group]
         self.start_job("중복 파일 정리", lambda job: duplicates.trash_duplicates(
-            result, selected, control=job.control, on_error=job.on_error, progress=job.on_item),
-            total_items=len(selected), reads=reads, writes=selected)
+            result, selected, control=job.control, on_error=job.on_error, progress=job.on_item,
+            on_success=job.on_completed),
+            total_items=len(selected), reads=reads, writes=selected, result_coverage="completed")
 
     def checksum(self) -> None:
         """Compute checksums of the selected files (folders are included recursively)."""
@@ -1448,8 +1491,9 @@ class MainWindow(UpdateActions, QMainWindow):
         fn = ops.delete if permanent else ops.trash
         verb = "영구 삭제" if permanent else "휴지통으로 이동"
         self.start_job(f"{verb}: {len(paths)}개 항목",
-                       lambda job: fn(paths, progress=job.on_item, on_error=job.on_error),
-                       total_items=len(paths), reads=[], writes=paths)
+                       lambda job: fn(paths, progress=job.on_item, on_error=job.on_error,
+                                      on_success=job.on_completed),
+                       total_items=len(paths), reads=[], writes=paths, result_coverage="completed")
 
     def show_about(self) -> None:
         QMessageBox.information(self, "정보", f"commander v{__version__}")

@@ -150,6 +150,7 @@ def trash_duplicates(
     result: ScanResult, selected: list[Path], *, control: Control,
     on_error: Callable[[Path, Exception], None],
     progress: Callable[[Path], None] | None = None,
+    on_success: Callable[[Path], None] | None = None,
 ) -> None:
     """Trash selected duplicates only after revalidating an unselected survivor.
 
@@ -189,4 +190,4 @@ def trash_duplicates(
             if not any(valid(other) for other in survivors):
                 on_error(path, ValueError("no unchanged duplicate remains"))
                 continue
-            ops.trash([path], progress=progress, on_error=on_error)
+            ops.trash([path], progress=progress, on_error=on_error, on_success=on_success)

@@ -1,11 +1,8 @@
 """Background execution of ops functions with progress and cancel."""
 import atexit
-import shutil
 import subprocess
-import tarfile
 import threading
 import zipfile
-import zlib
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -67,6 +64,11 @@ class Job(QThread):
         self.stats = transfer.Stats(total_items=total_items)
         self.control = transfer.Control()
         self.errors: list[str] = []
+        self.completed: list[str] = []
+        self.skipped: list[str] = []
+        self.failure_details: list[str] = []
+        self.result_counts = {"completed": 0, "skipped": 0, "failures": 0}
+        self.result_coverage = ""
         self.waiting = False  # blocked on a conflict question
         self.result = None  # whatever run_fn returns, for the UI's completion callback
         self._run_fn = run_fn
@@ -100,8 +102,30 @@ class Job(QThread):
         self.stats.current = Path(path).name
         self.control.checkpoint()
 
+    def _record_result(self, kind: str, value: str) -> None:
+        self.result_counts[kind] += 1
+        entries = getattr(self, "failure_details" if kind == "failures" else kind)
+        if len(entries) < 1000:
+            entries.append(value)
+
+    def on_completed(self, path: Path) -> None:
+        self._record_result("completed", str(path))
+
+    def on_item_completed(self, path: Path) -> None:
+        self.on_completed(path)
+        self.on_item(path)
+
     def on_error(self, path: Path, e: Exception) -> None:
-        self.errors.append(f"{Path(path).name}: {type(e).__name__}: {e}")
+        if len(self.errors) < 10:
+            self.errors.append(f"{Path(path).name}: {type(e).__name__}: {e}")
+        self._record_result("failures", f"{path}: {type(e).__name__}: {e}")
+
+    def on_transfer_result(self, status: str, path: Path) -> None:
+        self._record_result(status, str(path))
+
+    def on_outcome_failure(self, detail: str) -> None:
+        """Record a failed result already shown by the job's completion callback."""
+        self._record_result("failures", detail)
 
     def ask(self, src: Path, dst: Path) -> str:
         """Called on the worker thread; blocks until the UI answers (or the job is cancelled)."""
@@ -131,10 +155,13 @@ class Job(QThread):
         try:
             self.result = self._run_fn(self)
         except (Cancelled, transfer.Cancelled):
-            pass
-        except (OSError, ValueError, EOFError, shutil.Error, zipfile.BadZipFile,
-                tarfile.TarError, zlib.error) as e:
-            self.errors.append(f"{type(e).__name__}: {e}")
+            self.control.cancel()
+        except Exception as e:  # noqa: BLE001 - thread boundary must report unexpected failures
+            # 예상하지 못한 작업 오류도 완료로 표시하지 않고 사용자에게 남긴다.
+            detail = f"{type(e).__name__}: {e}"
+            if len(self.errors) < 10:
+                self.errors.append(detail)
+            self._record_result("failures", detail)
 
 
 class SearchWorker(QThread):

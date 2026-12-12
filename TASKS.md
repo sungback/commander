@@ -3,10 +3,17 @@
 작업 진행 상황의 단일 출처. `/exit` 후 재접속해도 바로 이어서 작업할 수 있도록, **모든 작업을 시작·완료할 때마다 이 파일을 갱신하고 커밋에 함께 포함한다.**
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
+## 사용성·안전성 개선
+- [x] 작업 결과 확인, PDF 빠른 미리보기, 동기화 위험 안내
+- [x] 내장·외장 디스크 복사 성능 반복 측정: 일관된 개선이 확인되지 않아 기존 복사 방식 유지 (`docs/copy-performance.md`)
+- [x] macOS·Windows 릴리스 실기기 점검표 작성 (`docs/release-device-checklist.md`)
+- [x] v0.3.44 릴리스 준비. 자동 빌드와 릴리스 결과는 태그 푸시 후 확인하며, macOS·Windows 실기기 GUI와 자동 업데이트는 별도 확인 필요
+
 ## 현재 상태 요약 (세션 복원용)
-- **버전**: `v0.3.43` (`pyproject.toml`, `src/commander/__init__.py`)
+- **버전**: `v0.3.44` (`pyproject.toml`, `src/commander/__init__.py`)
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
 - **릴리스**:
+  - `v0.3.44`: 작업 결과 이력, PDF 미리보기, 동기화 위험 안내 및 재비교 개선
   - `v0.3.43`: 파일 덮어쓰기·이름 변경 실패 복구, 자동 업데이트 복구, 폴더 크기 계산 오류 처리 개선
   - `v0.3.42`: Space 빠른 미리보기, Insert 선택 토글 유지
   - `v0.1.0`: macOS 초기 릴리스 (`commander.dmg`, `commander.zip` 수동 업로드 완료)

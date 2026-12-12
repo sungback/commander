@@ -245,7 +245,7 @@ def extract(archive: Path, inner_paths: Iterable[str], dst_dir: Path, overwrite:
 
 
 def extract_all(path: Path, dst_dir: Path, *, on_conflict=None, stats=None, control=None,
-                on_error=None) -> None:
+                on_error=None, on_result=None) -> None:
     """Extract to a private staging directory, then merge using the safe transfer engine.
 
     The archive itself can never be a destination, even with an overwrite callback.
@@ -272,8 +272,14 @@ def extract_all(path: Path, dst_dir: Path, *, on_conflict=None, stats=None, cont
                 raise ValueError(f"cannot replace a file with a folder or vice versa: {dst}")
             return on_conflict(src, dst) if on_conflict else ""
 
+        def report_path(staged):
+            # 임시 디렉터리는 사라지고 충돌 시 대상 이름이 바뀔 수 있으므로 원본 멤버를 표시한다.
+            return Path(f"{path}!") / Path(staged).relative_to(stage_dir)
+
         transfer([stage_dir / e.path for e in top], dst_dir, on_conflict=safe_conflict,
-                 on_error=on_error, stats=stats, control=control)
+                 on_error=(lambda p, e: on_error(report_path(p), e)) if on_error else None,
+                 on_result=(lambda status, p: on_result(status, report_path(p))) if on_result else None,
+                 stats=stats, control=control)
 
 
 def test_integrity(path: Path, *, stats=None, control=None) -> list[tuple[str, str]]:

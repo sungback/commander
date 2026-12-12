@@ -148,6 +148,7 @@ def _remove_copied_source(snapshot: dict[Path, tuple[int, int, int, int, int, in
 def transfer(srcs: Iterable[Path], dst_dir: Path, *, move: bool = False,
              duplicate: bool = False,
              on_conflict: ops.OnConflict | None = None, on_error: ops.OnError | None = None,
+             on_result=None,
              stats: Stats | None = None, control: Control | None = None) -> None:
     """Copy (or move) `srcs` into `dst_dir`.
 
@@ -166,7 +167,7 @@ def transfer(srcs: Iterable[Path], dst_dir: Path, *, move: bool = False,
     stats.scanning = True
     stats.total_bytes, stats.total_items = measure(srcs, control)
     stats.scanning = False
-    run = _Run(move, on_conflict, on_error, stats, control)
+    run = _Run(move, on_conflict, on_error, stats, control, on_result)
     for src in srcs:
         control.checkpoint()
         target = dst_dir / src.name
@@ -186,12 +187,18 @@ def transfer(srcs: Iterable[Path], dst_dir: Path, *, move: bool = False,
 
 
 class _Run:
-    def __init__(self, move: bool, on_conflict, on_error, stats: Stats, control: Control):
+    def __init__(self, move: bool, on_conflict, on_error, stats: Stats, control: Control,
+                 on_result=None):
         self.move = move
         self.on_conflict = on_conflict
         self.on_error = on_error
         self.stats = stats
         self.control = control
+        self.on_result = on_result
+
+    def _report(self, status: str, path: Path) -> None:
+        if self.on_result:
+            self.on_result(status, path)
 
     def _account(self, path: Path) -> None:
         """Count a skipped / renamed-in-place / failed subtree as processed."""
@@ -227,9 +234,11 @@ class _Run:
                 raise
             if target is None:
                 self._account(src)
+                self._report("skipped", src)
                 return
             if target == dst and src_is_dir != _is_real_dir(dst):
                 self._replace_different_type(src, dst)
+                self._report("completed", src)
                 return
             dst = target
             exists = False
@@ -237,6 +246,7 @@ class _Run:
             self._place_dir(src, dst, merge=exists)
         else:
             self._place_file(src, dst)
+            self._report("completed", src)
 
     def _replace_different_type(self, src: Path, dst: Path) -> None:
         """Stage a complete copy before replacing a file with a folder or vice versa."""
@@ -280,6 +290,7 @@ class _Run:
             else:
                 self.stats.done_bytes += size
                 self.stats.done_items += files
+                self._report("completed", src)
                 return
         if not merge:
             dst.mkdir()
@@ -296,9 +307,15 @@ class _Run:
             with suppress(OSError):
                 shutil.copystat(src, dst, follow_symlinks=False)
         if self.move:
-            with suppress(OSError):
-                # 건너뛰거나 실패한 항목이 남아 있으면 원본 폴더는 지워지지 않는다.
+            if not children:
+                # 빈 폴더의 이동은 원본 제거까지 성공해야 완료다.
                 src.rmdir()
+            else:
+                with suppress(OSError):
+                    # 건너뛰거나 실패한 항목이 남아 있으면 원본 폴더는 지워지지 않는다.
+                    src.rmdir()
+        if not children:
+            self._report("completed", src)
 
     def _place_file(self, src: Path, dst: Path) -> None:
         st = src.lstat()

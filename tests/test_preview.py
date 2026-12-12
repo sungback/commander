@@ -1,9 +1,14 @@
 import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter, QPdfWriter
+from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import QApplication
 from test_smoke import _names, _select_file, _setup, _wait
 
@@ -108,6 +113,124 @@ def test_image_preview_and_fake_image_falls_back(tmp_path):
     assert w.mode == "hex" and w.text.toPlainText().startswith("00000000  89 50 4e 47")
     w.show_path(fake)
     assert w.mode == "text" and w.text.toPlainText() == "not really an image"
+
+
+def test_pdf_preview_pages_zoom_invalid_and_close(tmp_path):
+    QApplication.instance() or QApplication([])
+    path = tmp_path / "pages.pdf"
+    writer = QPdfWriter(str(path))
+    painter = QPainter(writer)
+    painter.drawText(100, 100, "first")
+    assert writer.newPage()
+    painter.drawText(100, 100, "second")
+    painter.end()
+    del writer
+    w = PreviewWidget()
+    w.resize(600, 500)
+    w.show()
+    assert w.pdf_document is None  # ordinary previews do not create Qt PDF objects
+    w.show_path(path)
+    assert w.mode == "pdf" and w.pdf_document.pageCount() == 2
+    assert w.pdf_page.text() == "1 / 2" and not w.pdf_previous.isEnabled()
+    w.pdf_next.click()
+    assert w.pdf_page.text() == "2 / 2" and not w.pdf_next.isEnabled()
+    w.pdf_previous.click()
+    assert w.pdf_page.text() == "1 / 2"
+    w.pdf_zoom_in.click()
+    assert w.pdf.zoomMode() == QPdfView.ZoomMode.Custom
+    enlarged = w.pdf.zoomFactor()
+    w.pdf_zoom_out.click()
+    assert w.pdf.zoomFactor() < enlarged
+    w.pdf_fit.click()
+    assert w.pdf.zoomMode() == QPdfView.ZoomMode.FitInView
+    w.toggle_hex()
+    assert w.mode == "hex" and w.pdf_document.pageCount() == 0
+    w.toggle_hex()
+    assert w.mode == "pdf"
+    w.show_message("")
+    assert w.pdf_document.pageCount() == 0
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"not a pdf")
+    w.show_path(broken)
+    assert w.mode == "info" and "PDF를 열 수 없습니다" in w.info.text()
+
+
+def test_open_pdf_widget_can_be_destroyed(tmp_path):
+    # A PDF document closing after its view has begun destruction can crash Qt.
+    # Isolate this regression in a subprocess so a crash is reported as a failure.
+    code = """
+import sys
+import shiboken6
+from pathlib import Path
+from PySide6.QtGui import QPainter, QPdfWriter
+from PySide6.QtWidgets import QApplication
+from commander.preview_widget import PreviewWidget
+app = QApplication([])
+writer = QPdfWriter(sys.argv[1])
+painter = QPainter(writer)
+painter.drawText(100, 100, 'page')
+painter.end()
+del writer
+widget = PreviewWidget()
+widget.show_path(Path(sys.argv[1]))
+assert widget.mode == 'pdf'
+shiboken6.delete(widget)
+app.processEvents()
+"""
+    result = subprocess.run([sys.executable, "-c", code, str(tmp_path / "page.pdf")],
+                            capture_output=True, text=True, timeout=30, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_space_preview_opens_pdf_and_closes_document(tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    app, win, folder, _ = _setup(tmp_path, monkeypatch)
+    pdf = folder / "pages.pdf"
+    writer = QPdfWriter(str(pdf))
+    painter = QPainter(writer)
+    painter.drawText(100, 100, "page")
+    painter.end()
+    del writer
+    panel = win.panels[0]
+    _wait(lambda: "pages.pdf" in _names(panel))
+    row = next(i for i in panel._tab._name_rows() if i.data() == "pages.pdf")
+    panel.view.setCurrentIndex(row)
+    QTest.keyClick(panel.view, Qt.Key_Space)
+    assert win._space_preview.preview.mode == "pdf"
+    assert win._space_preview.preview.path == pdf
+    QTest.keyClick(panel.view, Qt.Key_Escape)
+    assert win._space_preview.preview.pdf_document.pageCount() == 0
+    win.close()
+    app.processEvents()
+
+
+@pytest.mark.parametrize("dimensions", [(250, 200), (1600, 1200)])
+def test_pdf_zoom_starts_from_fitted_page_size(tmp_path, dimensions):
+    app = QApplication.instance() or QApplication([])
+    path = tmp_path / "page.pdf"
+    writer = QPdfWriter(str(path))
+    painter = QPainter(writer)
+    painter.drawText(100, 100, "page")
+    painter.end()
+    del writer
+    w = PreviewWidget()
+    w.resize(*dimensions)
+    w.show()
+    w.show_path(path)
+    app.processEvents()
+    size = w.pdf_document.pagePointSize(0)
+    area = w.pdf.viewport().size()
+    margins = w.pdf.documentMargins()
+    fitted = min((area.width() - margins.left() - margins.right()) / size.width(),
+                 (area.height() - margins.top() - margins.bottom()) / size.height())
+    w.pdf_zoom_out.click()
+    assert w.pdf.zoomFactor() == pytest.approx(fitted / 1.25)
+    w.pdf_fit.click()
+    w.pdf_zoom_in.click()
+    assert w.pdf.zoomFactor() == pytest.approx(fitted * 1.25)
+    w.close()
 
 
 def test_viewer_dialog_uses_preview_and_f3_toggles_hex(tmp_path):
