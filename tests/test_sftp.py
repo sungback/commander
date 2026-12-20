@@ -52,7 +52,8 @@ def _make_fs(root):
         def open(self, path, flags, attr):
             mode = "rb" if flags & os.O_WRONLY == 0 and flags & os.O_RDWR == 0 else "wb"
             try:
-                f = open(self._p(path), mode)  # noqa: SIM115 (closed by the handle)
+                fd = os.open(self._p(path), flags, 0o666)
+                f = os.fdopen(fd, mode)
             except OSError as e:
                 return SFTPServer.convert_errno(e.errno)
             h = Handle(flags)
@@ -66,6 +67,29 @@ def _make_fs(root):
         def mkdir(self, path, attr):
             try:
                 os.mkdir(self._p(path))
+            except OSError as e:
+                return SFTPServer.convert_errno(e.errno)
+            return SFTP_OK
+
+        def remove(self, path):
+            try:
+                os.unlink(self._p(path))
+            except OSError as e:
+                return SFTPServer.convert_errno(e.errno)
+            return SFTP_OK
+
+        def rename(self, oldpath, newpath):
+            try:
+                if os.path.exists(self._p(newpath)):
+                    return SFTPServer.convert_errno(17)
+                os.rename(self._p(oldpath), self._p(newpath))
+            except OSError as e:
+                return SFTPServer.convert_errno(e.errno)
+            return SFTP_OK
+
+        def posix_rename(self, oldpath, newpath):
+            try:
+                os.replace(self._p(oldpath), self._p(newpath))
             except OSError as e:
                 return SFTPServer.convert_errno(e.errno)
             return SFTP_OK
@@ -189,3 +213,54 @@ def test_download_does_not_write_through_symlink(client, tmp_path):
     c.download(["/f.txt"], dst, overwrite=True)
     assert victim.read_text() == "keep"
     assert not (dst / "f.txt").is_symlink() and (dst / "f.txt").read_text() == "new"
+
+
+def test_interrupted_download_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("new")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    (dst / "f.txt").write_text("old")
+
+    def fail(_remote, target):
+        target.write(b"partial")
+        raise OSError("disconnected")
+
+    monkeypatch.setattr(c._sftp, "getfo", fail)
+    with pytest.raises(OSError):
+        c.download(["/f.txt"], dst, overwrite=True)
+    assert (dst / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in dst.iterdir()) == ["f.txt"]
+
+
+def test_interrupted_upload_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("old")
+    src = tmp_path / "f.txt"
+    src.write_text("new")
+
+    def fail(_source, target):
+        target.write(b"partial")
+        raise OSError("disconnected")
+
+    monkeypatch.setattr("commander.remote.shutil.copyfileobj", fail)
+    with pytest.raises(OSError):
+        c.upload([src], "/", overwrite=True)
+    assert (root / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in root.iterdir()) == ["f.txt"]
+
+
+def test_unsupported_atomic_replace_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("old")
+    src = tmp_path / "f.txt"
+    src.write_text("new")
+
+    def unsupported(*_args):
+        raise OSError("unsupported")
+
+    monkeypatch.setattr(c._sftp, "posix_rename", unsupported)
+    with pytest.raises(OSError):
+        c.upload([src], "/", overwrite=True)
+    assert (root / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in root.iterdir()) == ["f.txt"]

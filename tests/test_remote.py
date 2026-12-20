@@ -1,4 +1,5 @@
 import threading
+from io import BytesIO
 
 import pytest
 from pyftpdlib.authorizers import DummyAuthorizer
@@ -128,3 +129,55 @@ def test_listdir_tolerates_bad_size(client):
     _, c = client
     c._ftp.mlsd = lambda *a, **k: iter([("x.txt", {"type": "file", "size": "NaN"})])
     assert [(e.name, e.size) for e in c.listdir("/")] == [("x.txt", 0)]
+
+
+def test_interrupted_download_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("new")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    (dst / "f.txt").write_text("old")
+
+    def fail(_cmd, write):
+        write(b"partial")
+        raise OSError("disconnected")
+
+    monkeypatch.setattr(c._ftp, "retrbinary", fail)
+    with pytest.raises(OSError):
+        c.download(["/f.txt"], dst, overwrite=True)
+    assert (dst / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in dst.iterdir()) == ["f.txt"]
+
+
+def test_interrupted_upload_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("old")
+    src = tmp_path / "f.txt"
+    src.write_text("new")
+    store = c._ftp.storbinary
+
+    def fail(cmd, _source):
+        store(cmd, BytesIO(b"partial"))
+        raise OSError("disconnected")
+
+    monkeypatch.setattr(c._ftp, "storbinary", fail)
+    with pytest.raises(OSError):
+        c.upload([src], "/", overwrite=True)
+    assert (root / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in root.iterdir()) == ["f.txt"]
+
+
+def test_rejected_upload_replace_preserves_existing_file(client, tmp_path, monkeypatch):
+    root, c = client
+    (root / "f.txt").write_text("old")
+    src = tmp_path / "f.txt"
+    src.write_text("new")
+
+    def fail(*_args):
+        raise OSError("rename rejected")
+
+    monkeypatch.setattr(c._ftp, "rename", fail)
+    with pytest.raises(OSError):
+        c.upload([src], "/", overwrite=True)
+    assert (root / "f.txt").read_text() == "old"
+    assert sorted(p.name for p in root.iterdir()) == ["f.txt"]

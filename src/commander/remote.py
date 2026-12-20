@@ -1,7 +1,11 @@
 """UI-independent FTP/SFTP access (ftplib, paramiko). Paths are posix strings on the server."""
 import ftplib
+import os
 import posixpath
+import shutil
 import stat
+import tempfile
+import uuid
 from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -39,6 +43,23 @@ def _unlink_if_symlink(local: Path) -> None:
     """Never write through a pre-existing local symlink; replace the link itself."""
     if local.is_symlink():
         local.unlink()
+
+
+@contextmanager
+def _local_download(local: Path):
+    """완료된 다운로드만 대상에 교체해 실패 시 기존 파일을 보존한다."""
+    fd, name = tempfile.mkstemp(prefix=".commander-", suffix=".part", dir=local.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            yield stream
+        os.replace(name, local)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def _remote_temporary(remote: str) -> str:
+    return posixpath.join(posixpath.dirname(remote), f".commander-{uuid.uuid4().hex}.part")
 
 
 def _int(value, default: int = 0) -> int:
@@ -110,13 +131,13 @@ class FtpClient:
                 progress(Path(posixpath.basename(p)))
 
     def _download(self, remote: str, local: Path) -> None:
-        _unlink_if_symlink(local)
         if self._is_dir(remote):
+            _unlink_if_symlink(local)
             local.mkdir(exist_ok=True)
             for e in self.listdir(remote):
                 self._download(posixpath.join(remote, e.name), local / e.name)
         else:
-            with open(local, "wb") as f, _oserrors():
+            with _local_download(local) as f, _oserrors():
                 self._ftp.retrbinary(f"RETR {remote}", f.write)
 
     def upload(self, srcs: Iterable[Path], remote_dir: str, overwrite: bool = False,
@@ -142,8 +163,17 @@ class FtpClient:
             for child in sorted(local.iterdir()):
                 self._upload(child, posixpath.join(remote, child.name))
         else:
-            with open(local, "rb") as f, _oserrors():
-                self._ftp.storbinary(f"STOR {remote}", f)
+            temporary = _remote_temporary(remote)
+            try:
+                with open(local, "rb") as f, _oserrors():
+                    self._ftp.storbinary(f"STOR {temporary}", f)
+                    self._ftp.rename(temporary, remote)
+            except BaseException:
+                try:
+                    self._ftp.delete(temporary)
+                except (OSError, ftplib.Error):
+                    pass
+                raise
 
 
 class SftpClient:
@@ -204,13 +234,14 @@ class SftpClient:
                 progress(Path(posixpath.basename(p)))
 
     def _download(self, remote: str, local: Path) -> None:
-        _unlink_if_symlink(local)
         if self._is_dir(remote):
+            _unlink_if_symlink(local)
             local.mkdir(exist_ok=True)
             for e in self.listdir(remote):
                 self._download(posixpath.join(remote, e.name), local / e.name)
         else:
-            self._sftp.get(remote, str(local))
+            with _local_download(local) as f:
+                self._sftp.getfo(remote, f)
 
     def upload(self, srcs: Iterable[Path], remote_dir: str, overwrite: bool = False,
                progress=None) -> None:
@@ -231,4 +262,23 @@ class SftpClient:
             for child in sorted(local.iterdir()):
                 self._upload(child, posixpath.join(remote, child.name))
         else:
-            self._sftp.put(str(local), remote)
+            temporary = _remote_temporary(remote)
+            created = False
+            try:
+                # SFTP의 exclusive 생성으로 다른 파일을 임시 파일로 오인하지 않는다.
+                with self._sftp.open(temporary, "wx") as target:
+                    created = True
+                    with open(local, "rb") as source:
+                        shutil.copyfileobj(source, target)
+                try:
+                    self._sftp.posix_rename(temporary, remote)
+                except OSError:
+                    # 표준 rename은 기존 대상을 교체하지 않으므로 미지원 서버에서도 안전하다.
+                    self._sftp.rename(temporary, remote)
+            except BaseException:
+                if created:
+                    try:
+                        self._sftp.remove(temporary)
+                    except (OSError, EOFError, paramiko.SSHException):
+                        pass
+                raise
