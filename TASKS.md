@@ -5,17 +5,18 @@
 
 ## 사용성·안전성 개선
 - [x] FTP/SFTP 다운로드와 업로드를 임시 파일 경유로 변경하여 전송 실패 시 기존 파일 보존. 원격 서버가 안전한 이름 변경을 거부하면 업로드 실패로 처리
-- [~] v0.3.45 자동 빌드·릴리스 및 macOS/Windows 실기기 검증: 릴리스 확인과 실기기 점검 필요
+- [~] v0.3.46 자동 빌드·릴리스 및 macOS/Windows 실기기 검증: 릴리스 확인과 실기기 점검 필요
 - [x] 작업 결과 확인, PDF 빠른 미리보기, 동기화 위험 안내
 - [x] 내장·외장 디스크 복사 성능 반복 측정: 일관된 개선이 확인되지 않아 기존 복사 방식 유지 (`docs/copy-performance.md`)
 - [x] macOS·Windows 릴리스 실기기 점검표 작성 (`docs/release-device-checklist.md`)
 - [x] v0.3.44 릴리스 준비. 자동 빌드와 릴리스 결과는 태그 푸시 후 확인하며, macOS·Windows 실기기 GUI와 자동 업데이트는 별도 확인 필요
 
 ## 현재 상태 요약 (세션 복원용)
-- **버전**: `v0.3.45` (`pyproject.toml`, `src/commander/__init__.py`)
+- **버전**: `v0.3.46` (`pyproject.toml`, `src/commander/__init__.py`)
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
 - **릴리스**:
-  - `v0.3.45`: FTP/SFTP 전송 실패 시 기존 파일 보존 개선 (릴리스 진행 중)
+  - `v0.3.46`: FTP/SFTP 전송 실패 시 기존 파일 보존 개선 (릴리스 진행 중)
+  - `v0.3.45`: Windows FTP 테스트 실패로 릴리스 미생성 (서버가 덮어쓰기 rename 거부)
   - `v0.3.44`: 작업 결과 이력, PDF 미리보기, 동기화 위험 안내 및 재비교 개선
   - `v0.3.43`: 파일 덮어쓰기·이름 변경 실패 복구, 자동 업데이트 복구, 폴더 크기 계산 오류 처리 개선
   - `v0.3.42`: Space 빠른 미리보기, Insert 선택 토글 유지

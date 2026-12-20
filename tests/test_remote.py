@@ -1,3 +1,4 @@
+import os
 import threading
 from io import BytesIO
 
@@ -89,8 +90,14 @@ def test_upload_file_and_folder(client, tmp_path):
     with pytest.raises(FileExistsError):
         c.upload([top], "/")
     top.write_text("T2")
-    c.upload([top], "/", overwrite=True)
-    assert (root / "top.txt").read_text() == "T2"
+    if os.name == "nt":
+        # Windows의 테스트 FTP 서버는 기존 대상에 대한 rename을 거부한다.
+        with pytest.raises(OSError):
+            c.upload([top], "/", overwrite=True)
+        assert (root / "top.txt").read_text() == "T"
+    else:
+        c.upload([top], "/", overwrite=True)
+        assert (root / "top.txt").read_text() == "T2"
 
 
 def test_bad_login_raises(server):
