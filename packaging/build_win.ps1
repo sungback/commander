@@ -2,16 +2,18 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
+$python = if (Test-Path ".venv/Scripts/python.exe") { ".venv/Scripts/python.exe" } else { "python" }
+
 New-Item -ItemType Directory -Force -Path build | Out-Null
 $env:QT_QPA_PLATFORM = "offscreen"
-python -c "from PySide6.QtWidgets import QApplication; from commander.app import app_icon; app = QApplication([]); assert app_icon(256).pixmap(256, 256).save('build/Commander.ico', 'ICO')"
+& $python -c "from PySide6.QtWidgets import QApplication; from commander.app import app_icon; app = QApplication([]); assert app_icon(256).pixmap(256, 256).save('build/Commander.ico', 'ICO')"
 
-$koQm = python -c "from PySide6.QtCore import QLibraryInfo; from pathlib import Path; p = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)) / 'qtbase_ko.qm'; print(p if p.is_file() else '')"
+$koQm = & $python -c "from PySide6.QtCore import QLibraryInfo; from pathlib import Path; p = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)) / 'qtbase_ko.qm'; print(p if p.is_file() else '')"
 if (-not $koQm -or -not (Test-Path $koQm)) {
     throw "qtbase_ko.qm not found in PySide6 translations"
 }
 
-pyinstaller --noconfirm --windowed --name commander `
+& $python -m PyInstaller --noconfirm --windowed --name commander `
   --icon build/Commander.ico `
   --paths src `
   --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtQml `

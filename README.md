@@ -98,6 +98,12 @@ Python 3.11 이상이 필요합니다.
 ```sh
 git clone https://github.com/sungback/commander.git
 cd commander
+
+# 권장: uv.lock 기준 결정적 설치
+uv sync --extra dev
+uv run python -m commander
+
+# 대안: pip 사용
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -e ".[dev]"
@@ -122,11 +128,11 @@ pwsh ./packaging/build_win.ps1
 
 ## 개발 및 검증
 
-커밋 전 린트(`ruff`), 타입 검사(`mypy`), 단위·오프스크린 UI·구조 계약 테스트(`pytest`), 격리된 오프스크린 스모크(`--smoke-check`)를 한 번에 실행합니다:
+커밋 전 린트·보안 규칙(`ruff`), 타입 검사(`mypy`), 미사용 코드 검사(`vulture`), 단위·오프스크린 Qt UI(`pytest-qt`)·속성 기반(`hypothesis`)·타임아웃(`pytest-timeout`)·커버리지(`pytest-cov`)·구조 계약 테스트(`pytest`), 격리된 오프스크린 스모크(`--smoke-check`)를 한 번에 실행합니다:
 
 ```sh
-./scripts/check.sh        # macOS / Linux 래퍼
-python scripts/check.py   # 크로스 플랫폼 (CI 동일)
+./scripts/check.sh               # macOS / Linux 래퍼 (오프라인)
+python scripts/check.py --audit  # CI 동일 (pip-audit 의존성 취약점 점검 포함)
 
 # 저장소 pre-commit 훅 활성화
 git config core.hooksPath .githooks

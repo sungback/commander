@@ -33,7 +33,7 @@ class RenameDialog(QDialog):
 
         self.name_mask = QLineEdit("[N]")
         self.ext_mask = QLineEdit("[E]")
-        self.find = QLineEdit()
+        self.find_input = QLineEdit()
         self.replace = QLineEdit()
         self.regex = QCheckBox("정규식")
         self.case = QComboBox()
@@ -50,7 +50,7 @@ class RenameDialog(QDialog):
         masks.addWidget(QLabel("."))
         masks.addWidget(self.ext_mask, 1)
         finder = QHBoxLayout()
-        finder.addWidget(self.find)
+        finder.addWidget(self.find_input)
         finder.addWidget(QLabel("→"))
         finder.addWidget(self.replace)
         finder.addWidget(self.regex)
@@ -81,7 +81,7 @@ class RenameDialog(QDialog):
         layout.addWidget(self.status)
         layout.addWidget(self.buttons)
 
-        for edit in (self.name_mask, self.ext_mask, self.find, self.replace):
+        for edit in (self.name_mask, self.ext_mask, self.find_input, self.replace):
             edit.textChanged.connect(self.refresh)
         for box in (self.start, self.step, self.digits):
             box.valueChanged.connect(self.refresh)
@@ -92,7 +92,7 @@ class RenameDialog(QDialog):
     def options(self) -> dict:
         return {
             "name_mask": self.name_mask.text(), "ext_mask": self.ext_mask.text(),
-            "find": self.find.text(), "replace": self.replace.text(),
+            "find": self.find_input.text(), "replace": self.replace.text(),
             "regex": self.regex.isChecked(), "case": self.case.currentData(),
             "start": self.start.value(), "step": self.step.value(), "digits": self.digits.value(),
         }

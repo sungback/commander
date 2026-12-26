@@ -4,12 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "commander"
-version = "0.3.49"
+version = "0.3.50"
 requires-python = ">=3.11"
 dependencies = ["PySide6>=6.7", "paramiko>=3.4", "certifi>=2024.2.2"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "mypy", "pyftpdlib"]
+dev = [
+    "pytest",
+    "pytest-qt",
+    "pytest-timeout",
+    "pytest-cov",
+    "hypothesis",
+    "ruff",
+    "mypy",
+    "vulture",
+    "pip-audit",
+    "pyftpdlib",
+]
 packaging = ["pyinstaller"]
 
 [tool.setuptools.packages.find]
@@ -17,14 +28,33 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+qt_api = "pyside6"
+timeout = 30
+
+[tool.coverage.run]
+source = ["commander"]
+branch = true
+
+[tool.coverage.report]
+skip_empty = true
+show_missing = true
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "W", "I", "B", "UP", "SIM", "RUF", "BLE"]
+select = ["E4", "E7", "E9", "F", "W", "I", "B", "UP", "SIM", "RUF", "BLE", "S"]
 ignore = ["RUF001"]  # intentional Korean/Unicode punctuation in UI strings
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"scripts/*" = ["S603"]
+
+[tool.vulture]
+paths = ["src/commander"]
+min_confidence = 80
+ignore_names = []
 
 [tool.mypy]
 python_version = "3.11"

@@ -97,6 +97,20 @@ def test_fetch_latest_release(monkeypatch):
     assert win_info.asset_name == "commander-win64.zip"
 
 
+def test_updater_rejects_non_http_url_schemes(tmp_path):
+    with pytest.raises(ValueError, match="unsupported URL scheme"):
+        updater.fetch_latest_release(api_url="file:///etc/passwd", platform="darwin")
+
+    bad_info = updater.ReleaseInfo(
+        version="0.3.0",
+        tag_name="v0.3.0",
+        asset_name="commander.zip",
+        download_url="file:///etc/passwd",
+    )
+    with pytest.raises(ValueError, match="unsupported URL scheme"):
+        updater.download_and_stage(bad_info, dest_dir=tmp_path / "stage", platform="darwin")
+
+
 def test_download_and_stage_mac_and_windows(tmp_path, monkeypatch):
     # Create a fake macOS commander.zip
     mac_zip_buf = io.BytesIO()

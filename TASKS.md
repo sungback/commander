@@ -4,14 +4,16 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태
-- **버전**: `v0.3.49` (`pyproject.toml`, `src/commander/__init__.py`) — macOS·Windows 빌드, macOS 서명 및 세 배포 에셋 게시 확인
+- **버전**: `v0.3.50` (`pyproject.toml`, `src/commander/__init__.py`) — `uv`/`uv.lock`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S` 보안 규칙 도입 및 결함 수정 (릴리스 진행 중)
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
-- **최근 완료**: 하네스 엔지니어링 전면 개선(테스트 격리·크로스 플랫폼 `scripts/check.py`·명시적 Ruff/Mypy·아키텍처 계약 테스트·`.githooks/pre-commit`·`bootstrap.py` 분리·`updater.py` 정리·패키징/CI 강화·2단계 릴리스 절차 및 문서 SSOT 동기화) 및 `v0.3.48` 릴리스 게시
+- **최근 완료**: `v0.3.49` 릴리스 게시 및 테스트 공통화
 - **검증 명령**:
-  - `./scripts/check.sh` (또는 `python scripts/check.py`) — `ruff` + `mypy` + `pytest` + 격리 `--smoke-check`
+  - `./scripts/check.sh` — `ruff` + `mypy` + `vulture` + `pytest`(커버리지·`pytest-qt`·`pytest-timeout`·`hypothesis`) + 격리 `--smoke-check`
+  - `python scripts/check.py --audit` — 위 검증 + `pip-audit` 의존성 취약점 점검 (CI 동일)
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 시 `INSTALL_APP=1` 빌드·설치·실행)
 
 ## 활성 / 대기 작업
+- [~] `v0.3.50` 도구 체인 도입(`uv`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S`)·결함 수정 및 2단계 릴리스 검증
 - [x] `v0.3.49` 태그 CI(`51907907437`) 양 플랫폼 빌드·macOS 서명·에셋 3개 확인
 - [x] 테스트에서 동일한 창 생성 도우미와 창·워커 정리 fixture를 공통화
 - [x] 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수를 제거하고 테마 테스트의 팔레트 검증 유지

@@ -27,7 +27,7 @@ def calculate(path: Path, cancel=None, on_progress=None) -> tuple[int, bool] | N
     if cancel and cancel():
         return 0, False
     try:
-        proc = subprocess.Popen([str(helper), os.path.abspath(path)], stdout=subprocess.PIPE,
+        proc = subprocess.Popen([str(helper), os.path.abspath(path)], stdout=subprocess.PIPE,  # noqa: S603
                                 stderr=subprocess.DEVNULL)
     except OSError:
         return None

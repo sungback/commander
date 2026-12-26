@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform verification gate: ruff, mypy, pytest, and isolated offscreen smoke check."""
+"""Cross-platform verification gate: ruff, mypy, vulture, pytest, and isolated smoke check."""
 from __future__ import annotations
 
 import os
@@ -17,12 +17,27 @@ def _run(step: str, cmd: list[str], env: dict[str, str] | None = None) -> None:
         raise SystemExit(result.returncode)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
     headless_env = os.environ | {"QT_QPA_PLATFORM": "offscreen"}
-    _run("[1/4]", [sys.executable, "-m", "ruff", "check", "."])
-    _run("[2/4]", [sys.executable, "-m", "mypy"])
-    _run("[3/4]", [sys.executable, "-m", "pytest", "-q"], env=headless_env)
-    _run("[4/4]", [sys.executable, "-m", "commander", "--smoke-check"], env=headless_env)
+    _run("[1/5]", [sys.executable, "-m", "ruff", "check", "."])
+    _run("[2/5]", [sys.executable, "-m", "mypy"])
+    _run("[3/5]", [sys.executable, "-m", "vulture"])
+    _run(
+        "[4/5]",
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "--cov=commander",
+            "--cov-report=term-missing:skip-covered",
+        ],
+        env=headless_env,
+    )
+    _run("[5/5]", [sys.executable, "-m", "commander", "--smoke-check"], env=headless_env)
+    if "--audit" in args:
+        _run("[audit]", [sys.executable, "-m", "pip_audit", "--skip-editable"])
     return 0
 
 

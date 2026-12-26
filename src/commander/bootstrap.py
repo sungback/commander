@@ -36,8 +36,8 @@ def _set_macos_app_name(name: str) -> None:
         ls._LSSetApplicationInformationItem.restype = ctypes.c_int32
         asn = ls._LSGetCurrentApplicationASN()
         if asn:
-            key = ctypes.c_void_p.in_dll(ls, "_kLSDisplayNameKey")
-            ls._LSSetApplicationInformationItem(-2, asn, key, val, None)
+            display_name_key = ctypes.c_void_p.in_dll(ls, "_kLSDisplayNameKey")
+            ls._LSSetApplicationInformationItem(-2, asn, display_name_key, val, None)
 
 
 def app_icon(size: int = 256) -> QIcon:

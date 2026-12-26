@@ -104,21 +104,28 @@ def _ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
+def _require_http_url(url: str) -> str:
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"unsupported URL scheme: {url!r}")
+    return url
+
+
 def fetch_latest_release(
     api_url: str = API_URL,
     platform: str = sys.platform,
     timeout: float = 10.0,
 ) -> ReleaseInfo:
     """Query GitHub Releases API for the latest release and matching OS asset."""
+    _require_http_url(api_url)
     asset_name = expected_asset_name(platform)
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310
         api_url,
         headers={
             "Accept": "application/vnd.github+json",
             "User-Agent": f"commander/{__version__}",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:  # noqa: S310
         data = json.loads(resp.read().decode("utf-8"))
     tag = str(data.get("tag_name") or "").strip()
     ver_tuple = parse_version(tag)
@@ -142,7 +149,7 @@ def fetch_latest_release(
 def _extract_zip(archive_path: Path, extract_dir: Path, platform: str) -> None:
     extract_dir.mkdir(parents=True, exist_ok=True)
     if platform == "darwin" and Path("/usr/bin/ditto").is_file():
-        subprocess.run(
+        subprocess.run(  # noqa: S603
             ["/usr/bin/ditto", "-x", "-k", str(archive_path), str(extract_dir)],
             check=True,
         )
@@ -168,8 +175,9 @@ def download_and_stage(
     stage_dir.mkdir(parents=True, exist_ok=True)
     archive_path = stage_dir / info.asset_name
 
-    req = urllib.request.Request(info.download_url, headers={"User-Agent": f"commander/{__version__}"})
-    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+    _require_http_url(info.download_url)
+    req = urllib.request.Request(info.download_url, headers={"User-Agent": f"commander/{__version__}"})  # noqa: S310
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:  # noqa: S310
         total = int(resp.headers.get("Content-Length") or 0)
         done = 0
         with archive_path.open("wb") as out:
@@ -199,7 +207,7 @@ def download_and_stage(
             raise ValueError("downloaded archive does not contain a valid commander.app bundle")
         if Path("/usr/bin/xattr").is_file():
             with suppress(OSError, subprocess.SubprocessError):
-                subprocess.run(["/usr/bin/xattr", "-cr", str(app_bundle)], check=False)
+                subprocess.run(["/usr/bin/xattr", "-cr", str(app_bundle)], check=False)  # noqa: S603
         return app_bundle
 
     if platform == "win32":
@@ -250,7 +258,7 @@ def _apply_macos_update(staged: Path, target: Path, cur_pid: int) -> subprocess.
         'rm -rf "$4"'
     )
     stage_root = staged.parent.parent
-    return subprocess.Popen(
+    return subprocess.Popen(  # noqa: S603
         ["/bin/sh", "-c", script, "commander-updater", str(cur_pid), str(staged), str(target), str(stage_root)],
         start_new_session=True,
         stdout=subprocess.DEVNULL,
@@ -380,7 +388,7 @@ def _apply_windows_update(
     # helper must not be killed together with it when commander exits.
     base = _CREATE_NO_WINDOW | _CREATE_NEW_PROCESS_GROUP
     try:
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603
             args,
             creationflags=base | _CREATE_BREAKAWAY_FROM_JOB,
             stdin=subprocess.DEVNULL,
@@ -389,7 +397,7 @@ def _apply_windows_update(
         )
     except PermissionError:
         # the job forbids breakaway; launching inside it is the best we can do
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603
             args,
             creationflags=base,
             stdin=subprocess.DEVNULL,

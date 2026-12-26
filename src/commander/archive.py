@@ -185,7 +185,7 @@ def children(entries: Iterable[Entry], inner: str = "") -> list[Entry]:
 
 
 def _safe_rel(path: str) -> str:
-    if "\\" in path or path.startswith("/"):
+    if "\0" in path or "\\" in path or path.startswith("/"):
         raise ValueError(f"unsafe path in archive: {path!r}")
     parts = path.split("/")
     if ".." in parts or (parts and ":" in parts[0]):

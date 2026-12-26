@@ -75,7 +75,7 @@ class FtpClient:
     def __init__(self, host: str, port: int = 21, user: str = "anonymous", password: str = "",
                  timeout: float = 15):
         self.host, self.port, self.user = host, port, user
-        self._ftp = ftplib.FTP(encoding="utf-8")
+        self._ftp = ftplib.FTP(encoding="utf-8")  # noqa: S321
         try:
             with _oserrors():
                 self._ftp.connect(host, port, timeout)

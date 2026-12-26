@@ -75,6 +75,8 @@ class WorkspaceDialog(QDialog):
         self._update_buttons()
 
     def _persist(self, layouts: dict[str, dict]) -> bool:
+        if self.path is None:
+            return False
         try:
             # Do not overwrite a file that became malformed while the dialog was open.
             if workspaces.load(self.path) != self.layouts:

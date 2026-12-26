@@ -6,8 +6,9 @@
 ## 스택
 - 패키지 요구사항: Python 3.11 이상 + PySide6 (Qt). 현재 CI에서 검증하는 Python 버전은 3.13이며, 다른 버전의 지원이 CI로 검증된 것은 아니다.
 - 원격: `ftplib` (FTP), `paramiko` (SFTP)
+- 패키지/환경 관리: `uv` + `uv.lock` (기존 `pip` optional-dependencies 호환 유지)
 - 패키징: PyInstaller (`packaging/build_mac.sh`, `packaging/build_win.ps1`, `packaging/dir_size.c`)
-- 테스트 / 린트 / 타입: `pytest`, `ruff`, `mypy` (UI 비의존 모듈 24개)
+- 테스트 / 린트 / 타입 / 보안: `pytest`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `ruff` (보안 `S` 규칙 포함), `mypy` (UI 비의존 모듈 24개), `vulture`, `pip-audit`
 
 ## 실제 디렉터리 구조
 ```
@@ -67,7 +68,7 @@ packaging/
 .githooks/
   pre-commit           # ./scripts/check.sh 실행 훅 (`git config core.hooksPath .githooks`)
 scripts/
-  check.py             # 크로스 플랫폼 검증 게이트 (ruff + mypy + pytest + 격리 `--smoke-check`)
+  check.py             # 크로스 플랫폼 검증 게이트 (ruff + mypy + vulture + pytest/qt/cov/timeout/hypothesis + 격리 `--smoke-check`, `--audit` 시 pip-audit)
   check.sh             # 로컬 검증 래퍼 (`scripts/check.py` 호출)
   run.sh               # 기존 프로세스 정리 후 최신 코드 실행 (`--app` 시 INSTALL_APP=1 빌드·설치)
 tests/                 # 단위, 오프스크린 UI 통합, 구조 계약 테스트(`test_architecture.py`)
@@ -76,8 +77,9 @@ CHANGELOG.md           # 릴리스 이력 및 완료된 MVP/로드맵 기록
 
 ## 핵심 명령 (하네스)
 ```sh
-./scripts/check.sh           # 로컬 검증 게이트 (ruff + mypy + pytest + 격리 오프스크린 스모크)
-python scripts/check.py      # 크로스 플랫폼 검증 게이트 (CI와 동일)
+uv sync --extra dev --extra packaging  # uv.lock 기준 개발·패키징 환경 동기화 (버전 변경 시 uv lock)
+./scripts/check.sh           # 로컬 오프라인 검증 게이트 (ruff + mypy + vulture + pytest/cov + 격리 스모크)
+python scripts/check.py --audit  # CI와 동일하게 pip-audit 취약점 점검까지 포함 실행
 git config core.hooksPath .githooks  # 저장소 버전 관리 pre-commit 훅 활성화
 ./scripts/run.sh             # 기존 실행 중인 앱 종료 후 소스 직접 실행
 ./scripts/run.sh --app       # INSTALL_APP=1 재빌드 후 /Applications/commander.app 설치·실행
@@ -120,5 +122,5 @@ git config core.hooksPath .githooks  # 저장소 버전 관리 pre-commit 훅 �
 - 파일을 변경하는 작업은 `TASKS.md`에 활성 상태를 갱신하고, 완료된 릴리스 기록은 `CHANGELOG.md`에 남긴다. 읽기 전용 조사에는 파일 변경이나 커밋을 요구하지 않는다.
 - 코드 작성 전 관련 파일을 먼저 읽고, 전체 재작성보다 부분 수정(Edit)을 선호한다.
 - UX 동작 방식(자동 실행 vs 단축키 트리거 등)이 모호하면 구현 전에 짧게 질문해 확정한다.
-- 완료 선언 및 커밋 전 `./scripts/check.sh`(`python scripts/check.py`)를 실행해 `ruff` + `mypy` + `pytest` + 격리 `--smoke-check` 통과를 확인한다. `mypy`는 Windows 분기 변경 시 `--platform win32`도 함께 확인한다.
+- 완료 선언 및 커밋 전 `./scripts/check.sh`(`python scripts/check.py`)를 실행해 `ruff` + `mypy` + `vulture` + `pytest`(커버리지·`pytest-qt`·`pytest-timeout`·`hypothesis`) + 격리 `--smoke-check` 통과를 확인한다. `pyproject.toml` 버전이나 의존성 변경 시 `uv lock`으로 `uv.lock`도 갱신한다. `mypy`는 Windows 분기 변경 시 `--platform win32`도 함께 확인한다.
 - 커밋 첫 줄은 `type: 변경 이유` (`feat`/`fix`/`chore`/`test`/`docs`)로 작성한다. 필요한 배경과 `Tested:`, `Not-tested:`, `Constraint:` 등 Git trailer를 본문에 추가한다.

@@ -6,6 +6,7 @@ import zipfile
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import Protocol
 
 from PySide6.QtCore import QThread, Signal
 
@@ -195,7 +196,12 @@ class SearchWorker(QThread):
 
 # 종료 시 실행 중인 워커가 먼저 정리되도록 참조를 보관한다.
 # 폴더 크기 작업뿐 아니라 Job과 업데이트 워커도 이 집합을 사용한다.
-_size_workers: set[QThread] = set()
+class _CancellableThread(Protocol):
+    def cancel(self) -> None: ...
+    def wait(self, time: int = ...) -> bool: ...
+
+
+_size_workers: set[_CancellableThread] = set()
 
 
 class DirSizeWorker(QThread):

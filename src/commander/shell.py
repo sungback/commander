@@ -25,7 +25,7 @@ def terminal_command(platform: str = sys.platform) -> list[str]:
 
 def launch(argv: list[str], cwd: Path | None = None) -> None:
     """Start a detached helper process (never through a shell). Raises OSError if it cannot start."""
-    subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL,
+    subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL,  # noqa: S603
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -90,7 +90,7 @@ def run_capture(command: str, cwd: Path, control=None) -> tuple[int, str]:
     else:
         argv = command
         use_shell = True
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603
         argv, shell=use_shell, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, start_new_session=posix)
     while True:

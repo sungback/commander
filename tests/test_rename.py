@@ -212,7 +212,7 @@ def test_rename_dialog_preview_and_apply(tmp_path):
     dlg.name_mask.setText("same")
     assert not ok.isEnabled() and "duplicate" in dlg.status.text()
     dlg.name_mask.setText("[N]")
-    dlg.find.setText("one")
+    dlg.find_input.setText("one")
     dlg.replace.setText("two")  # one.md -> two.md, but two.md is in the batch and stays
     assert not ok.isEnabled()
     dlg.replace.setText("uno")
