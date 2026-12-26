@@ -3,7 +3,7 @@
 완료된 릴리스와 로드맵 이력. 현재 활성 작업과 제약은 `TASKS.md`를 참고한다.
 
 ## 릴리스 이력
-- **v0.3.49** (준비 중): 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수 제거, 테스트의 동일한 창 생성·정리 코드 공통화
+- **v0.3.49**: 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수 제거, 테스트의 동일한 창 생성·정리 코드 공통화
 - **v0.3.48**: 하네스 엔지니어링 전면 개선 — 테스트 캐시·`$HOME`·창·`QThread` 완전 격리(`conftest.py`, `MainWindow(initial_dir, cache_file)`), 크로스 플랫폼 검증 게이트(`scripts/check.py`, `--smoke-check`), 명시적 Ruff/Mypy(`ops.py` `QFile.moveToTrash` 반환 처리 및 크로스 플랫폼 타입 안전화), 아키텍처 계약 테스트(`test_architecture.py`; 압축 모드 `F7` 새 폴더 미차단 버그 및 `panel.py` 특수 보기 복귀 시 오래된 프록시 인덱스/`sized` 시그널 수명 버그 수정 포함), `.githooks/pre-commit`, `bootstrap.py` 분리 및 `updater.py` 정리, macOS `Info.plist` 버전 주입·`qtbase_ko.qm` 필수 검증·패키지 바이너리 스모크·태그-버전 일치 확인·2단계 릴리스 절차 적용, `CLAUDE.md`/`TASKS.md`/`README.md` 동기화
 - **v0.3.47**: 프로젝트 지침 정리 및 자동 업데이트 테스트용 패치 릴리스. 양 플랫폼 빌드와 에셋 게시 확인
 - **v0.3.46**: FTP/SFTP 전송 실패 시 기존 파일 보존 개선. 양 플랫폼 CI와 릴리스 에셋 확인 완료

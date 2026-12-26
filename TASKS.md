@@ -4,7 +4,7 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태
-- **버전**: `v0.3.49` (`pyproject.toml`, `src/commander/__init__.py`) — 릴리스 검증 준비 중
+- **버전**: `v0.3.49` (`pyproject.toml`, `src/commander/__init__.py`) — macOS·Windows 빌드, macOS 서명 및 세 배포 에셋 게시 확인
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
 - **최근 완료**: 하네스 엔지니어링 전면 개선(테스트 격리·크로스 플랫폼 `scripts/check.py`·명시적 Ruff/Mypy·아키텍처 계약 테스트·`.githooks/pre-commit`·`bootstrap.py` 분리·`updater.py` 정리·패키징/CI 강화·2단계 릴리스 절차 및 문서 SSOT 동기화) 및 `v0.3.48` 릴리스 게시
 - **검증 명령**:
@@ -12,14 +12,14 @@
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 시 `INSTALL_APP=1` 빌드·설치·실행)
 
 ## 활성 / 대기 작업
-- [~] `v0.3.49` 2단계 릴리스: main CI 통과 후 태그 빌드·서명·에셋 확인
+- [x] `v0.3.49` 태그 CI(`51907907437`) 양 플랫폼 빌드·macOS 서명·에셋 3개 확인
 - [x] 테스트에서 동일한 창 생성 도우미와 창·워커 정리 fixture를 공통화
 - [x] 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수를 제거하고 테마 테스트의 팔레트 검증 유지
 - [x] `v0.3.48` 2단계 릴리스: `main` CI(`51906206545`) 양 플랫폼 통과 후 `v0.3.48` 태그 CI(`51906625448`), macOS Developer ID 서명·`Info.plist` 버전·`qtbase_ko.qm`·패키지 `--smoke-check`·에셋 3개(`commander-win64.zip`, `commander.dmg`, `commander.zip`) 확인
 - [ ] macOS/Windows 실기기 GUI 및 자동 업데이트 검증 (`docs/release-device-checklist.md`, 별도 테스트 환경 필요)
 
 ## 활성 결정 / 제약
-- **릴리스 절차**: macOS/Windows CI 통과 전 태그를 생성하지 않는다 (`AGENTS.md` 참조).
+- **릴리스 절차**: 버전·작업 현황을 갱신하고 검증한 뒤 main과 태그를 푸시하며, 태그 CI·서명·에셋을 확인한다.
 - **원격 기능(6단계)**: 확장하지 않고 기존 FTP/SFTP 탐색·전송(임시 파일 경유, 미지원 서버 시 안전 실패)을 유지한다.
 - **파일 메뉴 기능**: 로컬 항목 대상. 분할 파일은 Commander 전용 JSON 목록 + 조각별 SHA-256, 인코드/디코드는 MIME Base64, SFV 텍스트는 UTF-8, `descript.ion`은 UTF-8/BOM/CP949(단일 행) 지원.
 - **테스트 격리**: `tests/conftest.py`가 휴지통·외부 실행·`ops.CACHE_FILE`·`_default_initial_dir`·열린 창·`DirSizeWorker`를 격리·정리한다. `MainWindow`의 기본 `cache_file`은 `None`이다.
