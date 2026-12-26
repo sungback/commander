@@ -1,6 +1,7 @@
 """Hand paths to the desktop: reveal in the system file manager, open a terminal (UI-independent)."""
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -105,7 +106,20 @@ def run_capture(command: str, cwd: Path, control=None) -> tuple[int, str]:
                     except OSError:
                         proc.kill()
                 else:
-                    proc.kill()
+                    # shell=True launches cmd.exe; kill the whole tree so children release stdout.
+                    system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+                    taskkill = Path(system_root) / "System32" / "taskkill.exe"
+                    if taskkill.is_file():
+                        with suppress(OSError, subprocess.SubprocessError):
+                            subprocess.run(  # noqa: S603
+                                [str(taskkill), "/F", "/T", "/PID", str(proc.pid)],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                                timeout=5,
+                                check=False,
+                            )
+                    with suppress(OSError):
+                        proc.kill()
                 proc.communicate()
                 raise Cancelled from None
     text = out[-_OUTPUT_LIMIT:].decode(locale.getpreferredencoding(False) or "utf-8", errors="replace")

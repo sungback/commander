@@ -3,7 +3,7 @@
 완료된 릴리스와 로드맵 이력. 현재 활성 작업과 제약은 `TASKS.md`를 참고한다.
 
 ## 릴리스 이력
-- **v0.3.50**: 현대적 Python/PySide6 개발·검증 도구 체인 도입(`uv`/`uv.lock`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S` 보안 규칙) 및 정적·보안 결함 수정(`archive._safe_rel` NUL 바이트 차단, `updater` HTTP/HTTPS 스킴 사전 검증, `workspace_dialog._persist` `None` 가드, `RenameDialog.find` → `find_input` 섀도잉 제거, `bootstrap` 변수명 충돌 정리, `workers._size_workers` `Protocol` 타입화), 속성 기반·`qtbot` UI 테스트 추가
+- **v0.3.50**: 현대적 Python/PySide6 개발·검증 도구 체인 도입(`uv`/`uv.lock`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S` 보안 규칙) 및 정적·보안·Windows 취소 결함 수정(`archive._safe_rel` NUL 바이트 차단, `updater` HTTP/HTTPS 스킴 사전 검증, `workspace_dialog._persist` `None` 가드, `RenameDialog.find` → `find_input` 섀도잉 제거, `bootstrap` 변수명 충돌 정리, `workers._size_workers` `Protocol` 타입화, `pytest-timeout`이 Windows CI에서 포착한 `shell.run_capture` 취소 시 `cmd.exe` 하위 프로세스 트리 미종료 버그 수정), 속성 기반·`qtbot` UI 테스트 추가
 - **v0.3.49**: 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수 제거, 테스트의 동일한 창 생성·정리 코드 공통화
 - **v0.3.48**: 하네스 엔지니어링 전면 개선 — 테스트 캐시·`$HOME`·창·`QThread` 완전 격리(`conftest.py`, `MainWindow(initial_dir, cache_file)`), 크로스 플랫폼 검증 게이트(`scripts/check.py`, `--smoke-check`), 명시적 Ruff/Mypy(`ops.py` `QFile.moveToTrash` 반환 처리 및 크로스 플랫폼 타입 안전화), 아키텍처 계약 테스트(`test_architecture.py`; 압축 모드 `F7` 새 폴더 미차단 버그 및 `panel.py` 특수 보기 복귀 시 오래된 프록시 인덱스/`sized` 시그널 수명 버그 수정 포함), `.githooks/pre-commit`, `bootstrap.py` 분리 및 `updater.py` 정리, macOS `Info.plist` 버전 주입·`qtbase_ko.qm` 필수 검증·패키지 바이너리 스모크·태그-버전 일치 확인·2단계 릴리스 절차 적용, `CLAUDE.md`/`TASKS.md`/`README.md` 동기화
 - **v0.3.47**: 프로젝트 지침 정리 및 자동 업데이트 테스트용 패치 릴리스. 양 플랫폼 빌드와 에셋 게시 확인
