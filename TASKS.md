@@ -4,16 +4,16 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태
-- **버전**: `v0.3.48` (`pyproject.toml`, `src/commander/__init__.py`) — 릴리스 검증 준비 완료, `main` 푸시 전
+- **버전**: `v0.3.48` (`pyproject.toml`, `src/commander/__init__.py`) — macOS·Windows 빌드, macOS 서명 검증, 패키지 스모크 및 3개 배포 에셋 게시 확인 완료
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
-- **최근 완료**: 하네스 엔지니어링 전면 개선(테스트 격리·크로스 플랫폼 `scripts/check.py`·명시적 Ruff/Mypy·아키텍처 계약 테스트·`.githooks/pre-commit`·`bootstrap.py` 분리·`updater.py` 정리·패키징/CI 강화·2단계 릴리스 절차 및 문서 SSOT 동기화)
+- **최근 완료**: 하네스 엔지니어링 전면 개선(테스트 격리·크로스 플랫폼 `scripts/check.py`·명시적 Ruff/Mypy·아키텍처 계약 테스트·`.githooks/pre-commit`·`bootstrap.py` 분리·`updater.py` 정리·패키징/CI 강화·2단계 릴리스 절차 및 문서 SSOT 동기화) 및 `v0.3.48` 릴리스 게시
 - **검증 명령**:
   - `./scripts/check.sh` (또는 `python scripts/check.py`) — `ruff` + `mypy` + `pytest` + 격리 `--smoke-check`
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 시 `INSTALL_APP=1` 빌드·설치·실행)
 
 ## 활성 / 대기 작업
 - [x] 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수를 제거하고 테마 테스트의 팔레트 검증 유지
-- [~] `v0.3.48` 2단계 릴리스: `main` 푸시 → 양 플랫폼 CI 통과 확인 → `v0.3.48` 태그 푸시 → 서명·에셋 3개 확인
+- [x] `v0.3.48` 2단계 릴리스: `main` CI(`51906206545`) 양 플랫폼 통과 후 `v0.3.48` 태그 CI(`51906625448`), macOS Developer ID 서명·`Info.plist` 버전·`qtbase_ko.qm`·패키지 `--smoke-check`·에셋 3개(`commander-win64.zip`, `commander.dmg`, `commander.zip`) 확인
 - [ ] macOS/Windows 실기기 GUI 및 자동 업데이트 검증 (`docs/release-device-checklist.md`, 별도 테스트 환경 필요)
 
 ## 활성 결정 / 제약
