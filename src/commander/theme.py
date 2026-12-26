@@ -23,10 +23,6 @@ def dark_palette() -> QPalette:
     return p
 
 
-def is_dark(app: QApplication) -> bool:
-    return app.palette().color(QPalette.Window).lightness() < 128
-
-
 def customized() -> bool:
     """True once a non-system theme has been applied in this process."""
     return bool(_original)

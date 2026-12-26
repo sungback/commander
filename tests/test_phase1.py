@@ -1,17 +1,12 @@
 """Offscreen UI tests for everyday-operation features (trash, conflicts, error summary)."""
 from pathlib import Path
 
+from helpers import _win
 from PySide6.QtWidgets import QApplication, QMessageBox
 from test_smoke import _idle, _names, _select_file, _setup, _wait
 
 from commander import ops
 from commander.app import MainWindow
-
-
-def _win(tmp_path, monkeypatch):
-    _app, win, a, b = _setup(tmp_path, monkeypatch)
-    win.active_index = lambda: 0  # offscreen focus is unreliable
-    return win, a, b
 
 
 def test_conflict_skip_keep_both_and_cancel(tmp_path, monkeypatch):

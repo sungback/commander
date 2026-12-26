@@ -2,19 +2,14 @@
 import threading
 from pathlib import Path
 
+from helpers import _win
 from PySide6.QtWidgets import QApplication, QMessageBox
-from test_smoke import _idle, _names, _setup, _wait
+from test_smoke import _idle, _names, _wait
 
 from commander.app import MainWindow
 from commander.queue_panel import describe, format_duration
 from commander.transfer import Cancelled
 from commander.workers import Job
-
-
-def _win(tmp_path, monkeypatch):
-    _app, win, a, b = _setup(tmp_path, monkeypatch)
-    win.active_index = lambda: 0
-    return win, a, b
 
 
 def _gated(gate, items=("a", "b")):

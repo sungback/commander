@@ -6,6 +6,7 @@ import sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from helpers import _win
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox
@@ -15,12 +16,6 @@ from commander import commands, settings, shell, theme
 from commander.app import MainWindow
 from commander.dialogs import TextDialog
 from commander.settings_dialog import SettingsDialog, normalize_keys
-
-
-def _win(tmp_path, monkeypatch, **kwargs):
-    _app, win, a, b = _setup(tmp_path, monkeypatch)
-    win.active_index = lambda: 0
-    return win, a, b
 
 
 def test_settings_roundtrip_and_validation(tmp_path):
@@ -186,8 +181,9 @@ def test_theme_switching(tmp_path, monkeypatch):
         how = theme.apply(app, "dark")
         assert how in ("native", "palette")
         if how == "palette":  # a native switch may repaint a moment later, so only check ours
-            assert theme.is_dark(app)
-            assert theme.apply(app, "light") == "palette" and not theme.is_dark(app)
+            assert app.palette().window().color().lightness() < 128
+            assert theme.apply(app, "light") == "palette"
+            assert app.palette().window().color().lightness() >= 128
     finally:
         win.settings.theme = "system"
         win.apply_settings()

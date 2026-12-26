@@ -21,9 +21,6 @@ class SearchDialog(QDialog):
 
     def __init__(self, root: Path, pattern: str, parent=None, text: str = ""):
         super().__init__(parent)
-        self.root = root
-        self.pattern = pattern
-        self.text = text
         self.chosen: Path | None = None
         self.feed_to_panel: bool = False
         self.found_paths: list[Path] = []

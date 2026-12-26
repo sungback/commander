@@ -2,30 +2,11 @@
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtWidgets import QApplication, QInputDialog
-from test_smoke import _idle, _setup, _wait
+from PySide6.QtWidgets import QInputDialog
+from test_smoke import _idle, _wait
 
 from commander import ops, transfer
 from commander.search_dialog import SearchDialog
-
-
-@pytest.fixture
-def window(tmp_path, monkeypatch):
-    app, win, source, destination = _setup(tmp_path, monkeypatch)
-    yield app, win, source, destination
-    # Dispose of this test's window while QApplication and its workers still exist.
-    for panel in win.panels:
-        for index in range(panel.tabs.count()):
-            tab = panel.tabs.widget(index)
-            worker = tab._size_worker
-            tab._stop_size_worker()
-            if worker is not None:
-                worker.wait()
-    win.close()
-    win.deleteLater()
-    QCoreApplication.sendPostedEvents(win, QEvent.DeferredDelete)
-    QApplication.processEvents()
 
 
 def _choose_results(monkeypatch, paths, action):

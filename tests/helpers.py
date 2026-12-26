@@ -46,6 +46,12 @@ def _setup(tmp_path, monkeypatch):
     return app, win, a, b
 
 
+def _win(tmp_path, monkeypatch):
+    _app, win, a, b = _setup(tmp_path, monkeypatch)
+    win.active_index = lambda: 0  # offscreen focus is unreliable
+    return win, a, b
+
+
 def _select_file(win):
     p = win.panels[0]
     for r in range(p.model.rowCount(p.view.rootIndex())):

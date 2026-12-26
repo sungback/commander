@@ -2,28 +2,9 @@
 import threading
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtWidgets import QApplication
-from test_smoke import _idle, _setup, _wait
+from test_smoke import _idle, _wait
 
 from commander.duplicates_dialog import DuplicatesDialog
-
-
-@pytest.fixture
-def window(tmp_path, monkeypatch):
-    app, win, source, destination = _setup(tmp_path, monkeypatch)
-    yield app, win, source, destination
-    for panel in win.panels:
-        for index in range(panel.tabs.count()):
-            tab = panel.tabs.widget(index)
-            worker = tab._size_worker
-            tab._stop_size_worker()
-            if worker is not None:
-                worker.wait()
-    win.close()
-    win.deleteLater()
-    QCoreApplication.sendPostedEvents(win, QEvent.DeferredDelete)
-    QApplication.processEvents()
 
 
 def _choose_duplicate(monkeypatch, path, after_scan=None):

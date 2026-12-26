@@ -1,16 +1,11 @@
 """Offscreen UI tests for compare / sync / diff / checksum commands."""
 import hashlib
 
+from helpers import _win
 from PySide6.QtWidgets import QInputDialog, QMessageBox
-from test_smoke import _idle, _names, _select_file, _setup, _wait
+from test_smoke import _idle, _names, _select_file, _wait
 
 from commander.dialogs import TextDialog
-
-
-def _win(tmp_path, monkeypatch):
-    _app, win, a, b = _setup(tmp_path, monkeypatch)
-    win.active_index = lambda: 0
-    return win, a, b
 
 
 def _capture_text_dialogs(monkeypatch):
