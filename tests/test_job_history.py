@@ -52,6 +52,19 @@ def test_cancelled_job_history_remains_available_and_copyable(tmp_path, monkeypa
     assert QApplication.clipboard().text() == dialog.details.toPlainText()
 
 
+def test_cancelled_job_with_failure_shows_both_states(tmp_path, qtbot):
+    job = Job("copy", lambda _: None)
+    job.on_error(tmp_path / "failed", PermissionError("denied"))
+    job.cancel()
+    report = JobReport.from_job(job)
+    dialog = JobHistoryDialog([report])
+    qtbot.addWidget(dialog)
+    assert "취소됨 · 오류 발생" in dialog.jobs.item(0).text()
+    assert "상태: 취소됨 · 오류 발생" in dialog.details.toPlainText()
+    assert "PermissionError: denied" in dialog.details.toPlainText()
+    job.discard_pending()
+
+
 def test_transfer_cancel_does_not_report_incomplete_file(tmp_path, monkeypatch):
     src, dst = tmp_path / "src", tmp_path / "dst"
     src.write_bytes(b"x" * 20)

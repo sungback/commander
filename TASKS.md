@@ -4,7 +4,7 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태
-- **버전**: `v0.3.50` (`pyproject.toml`, `src/commander/__init__.py`) — `uv`/`uv.lock`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S` 보안 규칙 도입 및 결함 수정 (릴리스 진행 중)
+- **버전**: `v0.3.51` (`pyproject.toml`, `src/commander/__init__.py`) — 작업 결과의 취소·오류 동시 표시 개선 (릴리스 준비 중)
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
 - **최근 완료**: `v0.3.49` 릴리스 게시 및 테스트 공통화
 - **검증 명령**:
@@ -13,6 +13,7 @@
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 시 `INSTALL_APP=1` 빌드·설치·실행)
 
 ## 활성 / 대기 작업
+- [~] 파일 작업 신뢰성: 취소와 오류가 함께 발생한 작업 결과의 상태 표시 수정 및 `v0.3.51` 릴리스 검증
 - [~] `v0.3.50` 도구 체인 도입(`uv`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S`)·결함 수정 및 2단계 릴리스 검증
 - [x] `v0.3.49` 태그 CI(`51907907437`) 양 플랫폼 빌드·macOS 서명·에셋 3개 확인
 - [x] 테스트에서 동일한 창 생성 도우미와 창·워커 정리 fixture를 공통화

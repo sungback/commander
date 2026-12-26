@@ -32,7 +32,7 @@ class JobReport:
                    job.result_coverage)
 
     def text(self) -> str:
-        state = "취소됨" if self.cancelled else ("오류 발생" if self.failures else "완료")
+        state = self.state
         lines = [self.title, f"상태: {state}",
                  "취소 시 이미 처리된 항목은 되돌려지지 않습니다."]
         for label, entries, count, available in (
@@ -49,6 +49,14 @@ class JobReport:
         lines.extend(("", "작업 결과는 이 세션에서만 보관됩니다."))
         return "\n".join(lines)
 
+    @property
+    def state(self) -> str:
+        if self.cancelled and self.failure_count:
+            return "취소됨 · 오류 발생"
+        if self.cancelled:
+            return "취소됨"
+        return "오류 발생" if self.failure_count else "완료"
+
 
 class JobHistoryDialog(QDialog):
     def __init__(self, reports: list[JobReport], parent=None):
@@ -61,8 +69,7 @@ class JobHistoryDialog(QDialog):
         self.details.setReadOnly(True)
         self.details.setLineWrapMode(QPlainTextEdit.NoWrap)
         for report in self.reports:
-            state = "취소" if report.cancelled else ("오류" if report.failures else "완료")
-            self.jobs.addItem(f"[{state}] {report.title}")
+            self.jobs.addItem(f"[{report.state}] {report.title}")
         self.jobs.currentRowChanged.connect(self._show_report)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
