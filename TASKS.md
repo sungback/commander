@@ -4,16 +4,16 @@
 상태: `[ ]` 대기 / `[~]` 진행 중 / `[x]` 완료
 
 ## 현재 상태
-- **버전**: `v0.3.51` (`pyproject.toml`, `src/commander/__init__.py`) — 작업 결과의 취소·오류 동시 표시 개선 (릴리스 준비 중)
+- **버전**: `v0.3.51` (`pyproject.toml`, `src/commander/__init__.py`) — macOS·Windows 빌드, macOS 서명 및 세 배포 에셋 게시 확인
 - **원격 저장소**: https://github.com/sungback/commander (`origin/main`)
-- **최근 완료**: `v0.3.49` 릴리스 게시 및 테스트 공통화
+- **최근 완료**: `v0.3.51` 릴리스 게시 (도구 체인 도입·Windows 프로세스 트리 취소 수정·취소/오류 동시 표시·비동기 상태 표시줄 테스트 안정화 포함)
 - **검증 명령**:
   - `./scripts/check.sh` — `ruff` + `mypy` + `vulture` + `pytest`(커버리지·`pytest-qt`·`pytest-timeout`·`hypothesis`) + 격리 `--smoke-check`
   - `python scripts/check.py --audit` — 위 검증 + `pip-audit` 의존성 취약점 점검 (CI 동일)
   - `./scripts/run.sh` — 소스 직접 실행 (`--app` 시 `INSTALL_APP=1` 빌드·설치·실행)
 
 ## 활성 / 대기 작업
-- [~] 파일 작업 신뢰성: 취소와 오류가 함께 발생한 작업 결과의 상태 표시 수정 및 `v0.3.51` 릴리스 검증
+- [x] `v0.3.51` 2단계 릴리스: `main` CI(`51914559089`) 양 플랫폼 통과 후 `v0.3.51` 태그 CI(`51932237080`), macOS Developer ID 서명(`commander.app`·`commander-dir-size`)·`qtbase_ko.qm`·패키지 `--smoke-check`·에셋 3개(`commander-win64.zip`, `commander.dmg`, `commander.zip`) 게시 확인
 - [x] `v0.3.50` 태그 CI(`51911954881`) macOS 키보드 탐색 테스트 실패로 릴리스 미게시: 폴더 크기와 상태 표시줄의 비동기 갱신 시점 차이. `v0.3.51`에서 테스트 대기 조건 수정 후 재검증
 - [x] `v0.3.49` 태그 CI(`51907907437`) 양 플랫폼 빌드·macOS 서명·에셋 3개 확인
 - [x] 테스트에서 동일한 창 생성 도우미와 창·워커 정리 fixture를 공통화
