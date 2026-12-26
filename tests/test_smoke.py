@@ -128,7 +128,7 @@ def test_keyboard_navigation(tmp_path):
 
     # Background DirSizeWorker automatically populates folder size without pressing Space
     _wait(lambda: panel.model.index(row("sub").row(), 1, panel.view.rootIndex()).data() == "4 B")
-    assert panel.status_bar.text().startswith("0 / 2개 선택 (0 B / 5 B) [")
+    _wait(lambda: panel.status_bar.text().startswith("0 / 2개 선택 (0 B / 5 B) ["))
 
     panel.view.setCurrentIndex(row("sub"))
     QTest.keyClick(panel.view, Qt.Key_Return)
@@ -142,7 +142,7 @@ def test_keyboard_navigation(tmp_path):
     panel.view.clearSelection()  # setCurrentIndex selects the row itself
     QTest.keyClick(panel.view, Qt.Key_Insert)
     assert [p.name for p in panel.selected_paths()] == ["x.txt"]
-    assert panel.status_bar.text().startswith("1 / 2개 선택 (1 B / 5 B) [")
+    _wait(lambda: panel.status_bar.text().startswith("1 / 2개 선택 (1 B / 5 B) ["))
     panel.view.setCurrentIndex(row("x.txt"))
     QTest.keyClick(panel.view, Qt.Key_Insert)
     assert panel.selected_paths() == []

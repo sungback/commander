@@ -3,6 +3,7 @@
 완료된 릴리스와 로드맵 이력. 현재 활성 작업과 제약은 `TASKS.md`를 참고한다.
 
 ## 릴리스 이력
+- **v0.3.50 릴리스 실패**: 태그 CI의 macOS 키보드 탐색 테스트가 폴더 크기와 상태 표시줄의 비동기 갱신 시점 차이로 실패해 릴리스가 게시되지 않음 (`51911954881`). 다음 패치에서 검증 후 릴리스한다.
 - **v0.3.51**: 백그라운드 작업에서 취소와 오류가 함께 발생하면 작업 결과 목록과 상세 화면에 두 상태를 모두 표시
 - **v0.3.50**: 현대적 Python/PySide6 개발·검증 도구 체인 도입(`uv`/`uv.lock`, `pytest-qt`, `pytest-timeout`, `pytest-cov`, `hypothesis`, `vulture`, `pip-audit`, Ruff `S` 보안 규칙) 및 정적·보안·Windows 취소 결함 수정(`archive._safe_rel` NUL 바이트 차단, `updater` HTTP/HTTPS 스킴 사전 검증, `workspace_dialog._persist` `None` 가드, `RenameDialog.find` → `find_input` 섀도잉 제거, `bootstrap` 변수명 충돌 정리, `workers._size_workers` `Protocol` 타입화, `pytest-timeout`이 Windows CI에서 포착한 `shell.run_capture` 취소 시 `cmd.exe` 하위 프로세스 트리 미종료 버그 수정), 속성 기반·`qtbot` UI 테스트 추가
 - **v0.3.49**: 검색 대화상자의 미사용 속성과 테스트 전용 테마 판별 함수 제거, 테스트의 동일한 창 생성·정리 코드 공통화
