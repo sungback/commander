@@ -68,6 +68,7 @@ def read_lines(path: Path) -> list[str] | None:
     if path.stat().st_size > MAX_DIFF_BYTES:
         return None
     data = path.read_bytes()
+    encodings: tuple[str, ...]
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         encodings = ("utf-16",)
     elif b"\0" in data:

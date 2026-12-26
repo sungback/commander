@@ -9,10 +9,10 @@ cd "$(dirname "$0")/.."
 pkill -f "dist/Commander.app/Contents/MacOS/Commander" 2>/dev/null || true
 pkill -f "dist/commander.app/Contents/MacOS/commander" 2>/dev/null || true
 pkill -f "/Applications/commander.app/Contents/MacOS/commander" 2>/dev/null || true
-pkill -f "python -m commander" 2>/dev/null || true
+pkill -f "python.* -m commander([[:space:]]|$)" 2>/dev/null || true
 
 if [ "${1:-}" = "--app" ]; then
-    PATH="$(pwd)/.venv/bin:$PATH" packaging/build_mac.sh
+    INSTALL_APP=1 PATH="$(pwd)/.venv/bin:$PATH" packaging/build_mac.sh
     open /Applications/commander.app
 else
     exec .venv/bin/python -m commander

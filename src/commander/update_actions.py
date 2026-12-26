@@ -76,7 +76,9 @@ class UpdateActions:
             self._update_worker = None
             try:
                 self.save_state()
-                ops.save_size_cache()
+                cache_file = getattr(self, "_cache_file", None)
+                if cache_file is not None:
+                    ops.save_size_cache(cache_file)
                 updater.apply_update_and_restart(staged_path, target)
                 self.close()
                 app = QApplication.instance()

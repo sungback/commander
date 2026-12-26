@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "commander"
-version = "0.3.47"
+version = "0.3.48"
 requires-python = ">=3.11"
 dependencies = ["PySide6>=6.7", "paramiko>=3.4", "certifi>=2024.2.2"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "pyftpdlib"]
+dev = ["pytest", "ruff", "mypy", "pyftpdlib"]
+packaging = ["pyinstaller"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -19,3 +20,40 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "B", "UP", "SIM", "RUF", "BLE"]
+ignore = ["RUF001"]  # intentional Korean/Unicode punctuation in UI strings
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+check_untyped_defs = true
+ignore_missing_imports = true
+files = [
+    "src/commander/__init__.py",
+    "src/commander/archive.py",
+    "src/commander/checksum.py",
+    "src/commander/commands.py",
+    "src/commander/compare.py",
+    "src/commander/descriptions.py",
+    "src/commander/duplicates.py",
+    "src/commander/file_encoding.py",
+    "src/commander/file_parts.py",
+    "src/commander/job_paths.py",
+    "src/commander/native_size.py",
+    "src/commander/navigation_history.py",
+    "src/commander/ops.py",
+    "src/commander/preview.py",
+    "src/commander/properties.py",
+    "src/commander/remote.py",
+    "src/commander/rename.py",
+    "src/commander/search.py",
+    "src/commander/settings.py",
+    "src/commander/shell.py",
+    "src/commander/sync.py",
+    "src/commander/transfer.py",
+    "src/commander/updater.py",
+    "src/commander/workspaces.py",
+]

@@ -80,7 +80,7 @@ def run_capture(command: str, cwd: Path, control=None) -> tuple[int, str]:
 
     from .transfer import Cancelled
 
-    posix = os.name != "nt"
+    posix = sys.platform != "win32"
     if sys.platform == "darwin":
         # Finder-launched apps inherit a minimal PATH. A login shell loads the user's
         # normal macOS environment (including /usr/local/bin and shell configuration).
@@ -99,7 +99,7 @@ def run_capture(command: str, cwd: Path, control=None) -> tuple[int, str]:
             break
         except subprocess.TimeoutExpired:
             if control is not None and control.cancelled:
-                if posix:
+                if sys.platform != "win32":
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except OSError:

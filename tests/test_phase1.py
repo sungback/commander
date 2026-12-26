@@ -219,10 +219,12 @@ def test_quick_filter_in_local_and_archive(tmp_path):
 def test_history_back_and_forward(tmp_path):
     import shutil
 
+    initial = tmp_path / "initial"
+    initial.mkdir()
     d = _nav_tree(tmp_path)
     other = tmp_path / "other"
     other.mkdir()
-    p = MainWindow().panels[0]
+    p = MainWindow(initial_dir=initial).panels[0]
     for path in (d, d / "docs", other):
         p.set_path(str(path))
     assert p.go_back() and p.current_path() == str(d / "docs")
@@ -233,8 +235,8 @@ def test_history_back_and_forward(tmp_path):
     assert p.go_back() and not p.in_archive and p.current_path() == str(d)
     p.set_path(str(other))  # a new visit truncates the forward history
     assert not p.go_forward()
-    shutil.rmtree(d)  # vanished folders are skipped: back lands on the initial (home) folder
-    assert p.go_back() and Path(p.current_path()) == Path.home()
+    shutil.rmtree(d)  # vanished folders are skipped: back lands on the initial folder
+    assert p.go_back() and Path(p.current_path()) == initial
     assert not p.go_back()
     assert p.go_forward() and p.current_path() == str(other)
 

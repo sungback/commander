@@ -31,17 +31,22 @@ def calculate(path: Path, cancel=None, on_progress=None) -> tuple[int, bool] | N
                                 stderr=subprocess.DEVNULL)
     except OSError:
         return None
+    stdout = proc.stdout
+    if stdout is None:
+        proc.kill()
+        proc.wait()
+        return None
     total, complete = 0, False
     pending = b""
     try:
         with selectors.DefaultSelector() as selector:
-            selector.register(proc.stdout, selectors.EVENT_READ)
+            selector.register(stdout, selectors.EVENT_READ)
             while True:
                 if cancel and cancel():
                     return total, False
                 if not selector.select(0.05):
                     continue
-                data = os.read(proc.stdout.fileno(), 4096)
+                data = os.read(stdout.fileno(), 4096)
                 if not data:
                     break
                 pending += data
@@ -70,4 +75,4 @@ def calculate(path: Path, cancel=None, on_progress=None) -> tuple[int, bool] | N
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-        proc.stdout.close()
+        stdout.close()

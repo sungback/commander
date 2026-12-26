@@ -17,7 +17,7 @@ def _overlap(a: Path, b: Path) -> bool:
         common = os.path.commonpath((left, right))
     except ValueError:  # Different Windows drives.
         return False
-    if common == left or common == right:
+    if common in (left, right):
         return True
     # Distinct directory entries can name the same existing inode (hard links).
     try:

@@ -1,6 +1,7 @@
 """Local file properties and explicit, symlink-safe attribute changes."""
 import os
 import stat
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,8 @@ class Sizes:
 
 def _change_windows(path: Path, readonly: bool | None, modified: float | None) -> None:
     """Modify a Windows handle opened on the entry itself, never its link target."""
+    if sys.platform != 'win32':
+        raise RuntimeError('Windows only')
     import ctypes
     from ctypes import wintypes
 
@@ -88,7 +91,7 @@ def calculate_sizes(paths: Iterable[Path], *, control=None, on_error=None) -> Si
     """
     logical = allocated = files = directories = 0
     allocation_known = True
-    for path, info in _walk(paths, True, on_error):
+    for _path, info in _walk(paths, True, on_error):
         if control is not None:
             control.checkpoint()
         if stat.S_ISLNK(info.st_mode):
@@ -128,7 +131,7 @@ def change_attributes(paths: Iterable[Path], *, readonly: bool | None = None,
             # Recheck before modification; never intentionally follow a link.
             if path.is_symlink():
                 raise ValueError('심볼릭 링크의 속성은 변경하지 않습니다')
-            if os.name == 'nt':
+            if sys.platform == 'win32':
                 _change_windows(path, readonly, modified)
             else:
                 if readonly is not None:

@@ -1,6 +1,7 @@
 """Background job reports preserve meaningful results after queue rows disappear."""
 import threading
 import zipfile
+from contextlib import suppress
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
@@ -68,10 +69,8 @@ def test_transfer_cancel_does_not_report_incomplete_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(control, "checkpoint", checkpoint)
     results = []
-    try:
+    with suppress(transfer.Cancelled):
         transfer.transfer([src], dst, control=control, on_result=lambda *r: results.append(r))
-    except transfer.Cancelled:
-        pass
     assert control.cancelled and results == [] and not (dst / src.name).exists()
 
 

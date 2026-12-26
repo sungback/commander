@@ -119,7 +119,7 @@ def read_manifest(manifest: Path) -> dict:
     total = 0
     for number, part in enumerate(parts, 1):
         if not isinstance(part, dict):
-            raise ValueError("invalid part")  # noqa: TRY004 - malformed file, not an API type error
+            raise ValueError("invalid part")  # malformed file, not an API type error
         expected = f"{data['name']}.{number:06d}.part"
         part_size, digest = part.get("size"), part.get("sha256")
         if (part.get("name") != expected or type(part_size) is not int or part_size < 0

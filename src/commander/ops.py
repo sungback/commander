@@ -95,6 +95,14 @@ def invalidate_size_cache(path: Path) -> None:
             _cache_dirty = True
 
 
+def reset_size_cache() -> None:
+    """Clear the in-memory size cache without writing to disk (for tests/isolation)."""
+    global _cache_dirty
+    with _cache_lock:
+        _size_cache.clear()
+        _cache_dirty = False
+
+
 OnConflict = Callable[[Path, Path], str]  # (src, dst) -> "overwrite" | "skip" | "rename"
 OnError = Callable[[Path, Exception], None]
 
@@ -219,7 +227,8 @@ def delete(paths: Iterable[Path], progress: Progress | None = None,
 def _move_to_trash(path: Path) -> bool:
     from PySide6.QtCore import QFile  # QtCore only: no GUI dependency
 
-    return QFile.moveToTrash(os.fspath(path))
+    result = QFile.moveToTrash(os.fspath(path))
+    return result[0] if isinstance(result, tuple) else bool(result)
 
 
 def trash(paths: Iterable[Path], progress: Progress | None = None,

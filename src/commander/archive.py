@@ -5,6 +5,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -112,16 +113,12 @@ def _decode_entry_filename(name: str, flag_bits: int, encoding: str | None) -> s
             pass
 
     utf8_str: str | None = None
-    try:
+    with suppress(UnicodeDecodeError):
         utf8_str = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        pass
 
     cp949_str: str | None = None
-    try:
+    with suppress(UnicodeDecodeError):
         cp949_str = raw.decode("cp949")
-    except UnicodeDecodeError:
-        pass
 
     if utf8_str is not None and cp949_str is not None:
         if not _has_hangul(utf8_str) and _has_hangul(cp949_str):
@@ -394,40 +391,51 @@ def create(dst: Path, srcs: Iterable[Path], overwrite: bool = False, stats=None,
     is_zip = lower.endswith(".zip")
     with _temporary_sibling(dst) as (part, temp):
         if is_zip:
-            out = zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED)
+            with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED) as zout:
+                for path, name, is_dir in _members(srcs):
+                    if control:
+                        control.checkpoint()
+                    if stats:
+                        stats.current = path.name
+                    try:
+                        if is_dir:
+                            zout.write(path, name + "/")
+                        else:
+                            zinfo = zipfile.ZipInfo.from_file(path, name)
+                            zinfo.compress_type = zipfile.ZIP_DEFLATED
+                            with open(path, "rb") as fin, zout.open(zinfo, "w", force_zip64=True) as fout:
+                                reader = _Counting(fin, stats, control)
+                                while chunk := reader.read(CHUNK):
+                                    fout.write(chunk)
+                    except OSError as e:
+                        if on_error is None:
+                            raise
+                        on_error(path, e)
+                        continue
+                    if stats and not is_dir:
+                        stats.done_items += 1
         else:
             mode = next(m for s, m in _TAR_MODES.items() if lower.endswith(s))
-            out = tarfile.open(fileobj=temp, mode=mode)  # noqa: SIM115
-        with out:
-            for path, name, is_dir in _members(srcs):
-                if control:
-                    control.checkpoint()
-                if stats:
-                    stats.current = path.name
-                try:
-                    if is_zip and is_dir:
-                        out.write(path, name + "/")
-                    elif is_zip:
-                        info = zipfile.ZipInfo.from_file(path, name)
-                        info.compress_type = zipfile.ZIP_DEFLATED
-                        with open(path, "rb") as fin, out.open(info, "w", force_zip64=True) as fout:
-                            reader = _Counting(fin, stats, control)
-                            while chunk := reader.read(CHUNK):
-                                fout.write(chunk)
-                    else:
-                        info = out.gettarinfo(str(path), name)
+            with tarfile.open(fileobj=temp, mode=mode) as tout:  # type: ignore[call-overload]
+                for path, name, is_dir in _members(srcs):
+                    if control:
+                        control.checkpoint()
+                    if stats:
+                        stats.current = path.name
+                    try:
+                        tinfo = tout.gettarinfo(str(path), name)
                         if is_dir:
-                            out.addfile(info)
+                            tout.addfile(tinfo)
                         else:
                             with open(path, "rb") as fin:
-                                out.addfile(info, _Counting(fin, stats, control))
-                except OSError as e:
-                    if on_error is None:
-                        raise
-                    on_error(path, e)
-                    continue
-                if stats and not is_dir:
-                    stats.done_items += 1
+                                tout.addfile(tinfo, _Counting(fin, stats, control))
+                    except OSError as e:
+                        if on_error is None:
+                            raise
+                        on_error(path, e)
+                        continue
+                    if stats and not is_dir:
+                        stats.done_items += 1
         temp.close()  # Windows cannot replace an open file.
         os.replace(part, dst)
     ops.invalidate_size_cache(dst)

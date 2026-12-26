@@ -428,9 +428,24 @@ function Remove-Item {
 '''
     script.write_text(line + "\n" + harness + body, encoding="utf-8-sig")
     env = os.environ | {"TEST_STAGE": str(stage), "TEST_TARGET": str(target), "TEST_FAILURE": failure}
-    subprocess.run(commands[0][:1] + ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                      "-File", str(script), "99999999", str(stage), str(target),
-                                      str(stage.parent.parent)], env=env, timeout=30, check=True)
+    subprocess.run(
+        [
+            *commands[0][:1],
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            "99999999",
+            str(stage),
+            str(target),
+            str(stage.parent.parent),
+        ],
+        env=env,
+        timeout=30,
+        check=True,
+    )
     if failure in ("restore", "remove"):
         backups = list(target.glob(".commander-update-*/backup/commander.exe"))
         assert len(backups) == 1 and backups[0].read_text() == "old"

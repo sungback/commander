@@ -1,26 +1,16 @@
-import ctypes
 import json
 import os
 import sys
+import tempfile
+import time
+import traceback
 from contextlib import suppress
-from ctypes import util
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import QByteArray, QLibraryInfo, QRectF, Qt, QTimer, QTranslator, QUrl
-from PySide6.QtGui import (
-    QAction,
-    QColor,
-    QDesktopServices,
-    QIcon,
-    QKeySequence,
-    QLinearGradient,
-    QPainter,
-    QPainterPath,
-    QPen,
-    QPixmap,
-)
+from PySide6.QtCore import QByteArray, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -58,6 +48,12 @@ from . import (
     transfer,
     workspaces,
 )
+from .bootstrap import (
+    _install_korean_qt_texts,
+    _set_macos_app_name,
+    _set_windows_app_id,
+    app_icon,
+)
 from .commands import default_commands, effective_shortcuts
 from .dialogs import TextDialog
 from .diff_dialog import DiffDialog
@@ -74,17 +70,23 @@ from .settings_dialog import SettingsDialog
 from .sync_dialog import SyncDialog
 from .update_actions import UpdateActions
 from .viewer import ViewerDialog
-from .workers import Job, UpdateCheckWorker, UpdateDownloadWorker, Worker
+from .workers import DirSizeWorker, Job, UpdateCheckWorker, UpdateDownloadWorker, Worker
 from .workspace_dialog import WorkspaceDialog
 
 STATE_FILE = Path.home() / ".config" / "commander" / "state.json"
 
 
+def _default_initial_dir() -> str:
+    return str(Path.home())
+
+
 class MainWindow(UpdateActions, QMainWindow):
     def __init__(self, state_file: Path | None = None, auto_check_updates: bool = False,
-                 settings_file: Path | None = None):
+                 settings_file: Path | None = None, initial_dir: Path | str | None = None,
+                 cache_file: Path | None = None):
         super().__init__()
         self._settings_file = settings_file
+        self._cache_file = cache_file
         self.settings = settings.load(settings_file)
         self.commands = default_commands()
         self.setWindowTitle(f"commander v{__version__}")
@@ -101,8 +103,8 @@ class MainWindow(UpdateActions, QMainWindow):
         self._state_file = state_file
         self._active = 0
         self.favorites: list[str] = []
-        home = str(Path.home())
-        self.panels = [FilePanel(home), FilePanel(home)]
+        start_dir = str(initial_dir) if initial_dir is not None else _default_initial_dir()
+        self.panels = [FilePanel(start_dir), FilePanel(start_dir)]
         self.splitter = QSplitter()
         self._space_preview = None
         for p in self.panels:
@@ -519,8 +521,11 @@ class MainWindow(UpdateActions, QMainWindow):
             for job in list(self.jobs):
                 job.wait(5000)
         self._dismiss_space_preview()
+        for panel in self.panels:
+            panel.stop_workers(2000)
         self.save_state()
-        ops.save_size_cache()
+        if self._cache_file is not None:
+            ops.save_size_cache(self._cache_file)
         super().closeEvent(event)
 
     def _on_focus_changed(self, _old, now) -> None:
@@ -1459,8 +1464,8 @@ class MainWindow(UpdateActions, QMainWindow):
 
     def make_dir(self) -> None:
         panel = self.panels[self.active_index()]
-        if panel.in_remote:
-            self._error(ValueError("원격 폴더는 읽기 전용입니다"))
+        if panel.in_archive or panel.in_remote:
+            self._error(ValueError("압축 파일과 원격 폴더는 읽기 전용입니다"))
             return
         name, ok = QInputDialog.getText(self, "새 폴더", "이름:")
         if not ok or not name:
@@ -1553,132 +1558,117 @@ def _conflict_detail(src: Path, dst: Path) -> str:
     return f"기존 항목: {info(dst)}\n새 항목: {info(src)}\n원본 위치: {src.parent}"
 
 
-def _set_macos_app_name(name: str) -> None:
-    if sys.platform != "darwin":
-        return
-    with suppress(OSError, AttributeError, ValueError):
-        cf = ctypes.cdll.LoadLibrary(util.find_library("CoreFoundation") or "")
-        cf.CFBundleGetMainBundle.restype = ctypes.c_void_p
-        cf.CFBundleGetInfoDictionary.argtypes = [ctypes.c_void_p]
-        cf.CFBundleGetInfoDictionary.restype = ctypes.c_void_p
-        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
-        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
-        cf.CFDictionarySetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
-        utf8 = 0x08000100
-        val = cf.CFStringCreateWithCString(None, name.encode("utf-8"), utf8)
-        info = cf.CFBundleGetInfoDictionary(cf.CFBundleGetMainBundle())
-        if info:
-            for key in (b"CFBundleName", b"CFBundleDisplayName"):
-                cf.CFDictionarySetValue(info, cf.CFStringCreateWithCString(None, key, utf8), val)
-        ls = ctypes.cdll.LoadLibrary(util.find_library("ApplicationServices") or "")
-        ls._LSGetCurrentApplicationASN.argtypes = []
-        ls._LSGetCurrentApplicationASN.restype = ctypes.c_void_p
-        ls._LSSetApplicationInformationItem.argtypes = [
-            ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
-        ]
-        ls._LSSetApplicationInformationItem.restype = ctypes.c_int32
-        asn = ls._LSGetCurrentApplicationASN()
-        if asn:
-            key = ctypes.c_void_p.in_dll(ls, "_kLSDisplayNameKey")
-            ls._LSSetApplicationInformationItem(-2, asn, key, val, None)
+def _run_smoke_check(report_path: Path | None = None) -> int:
+    """Run a deterministic, isolated offscreen check of window startup and DirSizeWorker."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    orig_cache_file = ops.CACHE_FILE
+    win: MainWindow | None = None
+    app: QApplication | None = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="commander-smoke-") as tmp:
+            root = Path(tmp)
+            (root / "sub" / "nested").mkdir(parents=True)
+            (root / "sub" / "nested" / "payload.bin").write_bytes(b"x" * 1234)
+            (root / "alpha.txt").write_text("a", encoding="utf-8")
+            (root / "zeta.txt").write_text("z", encoding="utf-8")
+
+            ops.CACHE_FILE = root / "_smoke_cache.json"
+            ops.reset_size_cache()
+
+            existing = QApplication.instance()
+            app = existing if isinstance(existing, QApplication) else QApplication([])
+            app.setWindowIcon(app_icon())
+            loaded_ko = _install_korean_qt_texts(app)
+            if getattr(sys, "frozen", False) and not loaded_ko:
+                raise AssertionError("qtbase_ko.qm failed to load in packaged app")
+
+            win = MainWindow(initial_dir=root, cache_file=None)
+            expected_title = f"commander v{__version__}"
+            if win.windowTitle() != expected_title:
+                raise AssertionError(f"unexpected title: {win.windowTitle()!r}")
+            if win.windowIcon().isNull():
+                raise AssertionError("window icon is null")
+
+            p = win.panels[0]
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                app.processEvents()
+                if p.model.rowCount(p.view.rootIndex()) >= 4:
+                    break
+                time.sleep(0.01)
+
+            root_idx = p.view.rootIndex()
+            if p.model.rowCount(root_idx) < 4:
+                raise AssertionError("smoke directory rows did not load")
+            if p.model.index(0, 0, root_idx).data() != "..":
+                raise AssertionError("first row in ascending order must be '..'")
+
+            p.view.sortByColumn(0, Qt.DescendingOrder)
+            if p.model.index(0, 0, root_idx).data() != "..":
+                raise AssertionError("first row in descending order must be '..'")
+            p.view.sortByColumn(0, Qt.AscendingOrder)
+
+            sub_key = ops.norm_key(root / "sub")
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                app.processEvents()
+                if p.model.dir_sizes.get(sub_key) == 1234:
+                    break
+                time.sleep(0.01)
+
+            actual = p.model.dir_sizes.get(sub_key)
+            if actual != 1234:
+                raise AssertionError(f"DirSizeWorker expected 1234 bytes for sub, got {actual!r}")
+
+            win.close()
+            win = None
+            DirSizeWorker.stop_all()
+            app.processEvents()
+            msg = (
+                f"OK: commander v{__version__}, '..' pinned first, "
+                f"DirSizeWorker computed 1234 B from empty cache, "
+                f"qtbase_ko={loaded_ko}"
+            )
+            print(msg)
+            if report_path is not None:
+                report_path.parent.mkdir(parents=True, exist_ok=True)
+                report_path.write_text(msg + "\n", encoding="utf-8")
+            return 0
+    except Exception:  # noqa: BLE001 - smoke CLI must report full error and exit 1
+        err = traceback.format_exc()
+        sys.stderr.write(err)
+        if report_path is not None:
+            with suppress(OSError):
+                report_path.parent.mkdir(parents=True, exist_ok=True)
+                report_path.write_text(err, encoding="utf-8")
+        return 1
+    finally:
+        if win is not None:
+            with suppress(RuntimeError):
+                win.close()
+        DirSizeWorker.stop_all()
+        if app is not None:
+            with suppress(RuntimeError):
+                app.processEvents()
+        ops.CACHE_FILE = orig_cache_file
+        ops.reset_size_cache()
 
 
-def app_icon(size: int = 256) -> QIcon:
-    """Dual-pane file manager icon in macOS squircle style."""
-    px = QPixmap(size, size)
-    px.fill(Qt.transparent)
-    p = QPainter(px)
-    p.setRenderHint(QPainter.Antialiasing)
-    s = float(size)
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if "--version" in args:
+        print(f"commander {__version__}")
+        return 0
+    if "--smoke-check" in args:
+        report_path: Path | None = None
+        if "--smoke-report" in args:
+            idx = args.index("--smoke-report")
+            if idx + 1 >= len(args):
+                sys.stderr.write("missing path after --smoke-report\n")
+                return 2
+            report_path = Path(args[idx + 1])
+        return _run_smoke_check(report_path)
 
-    # Outer squircle background (deep slate-blue gradient)
-    bg = QLinearGradient(0, 0, 0, s)
-    bg.setColorAt(0.0, QColor("#2563EB"))
-    bg.setColorAt(1.0, QColor("#1E3A8A"))
-    p.setPen(Qt.NoPen)
-    p.setBrush(bg)
-    pad = s * 0.06
-    p.drawRoundedRect(QRectF(pad, pad, s - 2 * pad, s - 2 * pad), s * 0.22, s * 0.22)
-
-    # Folder tab on top-left
-    folder = QLinearGradient(0, s * 0.16, 0, s * 0.84)
-    folder.setColorAt(0.0, QColor("#60A5FA"))
-    folder.setColorAt(1.0, QColor("#3B82F6"))
-    p.setBrush(folder)
-    tab_path = QPainterPath()
-    tab_path.addRoundedRect(QRectF(s * 0.14, s * 0.16, s * 0.30, s * 0.12), s * 0.04, s * 0.04)
-    p.drawPath(tab_path)
-
-    # Inner dual-panel window frame
-    p.setBrush(QColor("#0F172A"))
-    p.drawRoundedRect(QRectF(s * 0.14, s * 0.23, s * 0.72, s * 0.61), s * 0.07, s * 0.07)
-
-    # Left & right panels
-    for x in (s * 0.18, s * 0.51):
-        p.setBrush(QColor("#F8FAFC"))
-        p.drawRoundedRect(QRectF(x, s * 0.28, s * 0.31, s * 0.51), s * 0.04, s * 0.04)
-        # Header bar inside each pane
-        p.setBrush(QColor("#3B82F6"))
-        p.drawRoundedRect(QRectF(x + s * 0.025, s * 0.31, s * 0.26, s * 0.045), s * 0.015, s * 0.015)
-        # File rows inside each pane
-        for i, highlight in enumerate((True, False, False, False)):
-            ry = s * (0.39 + i * 0.085)
-            p.setBrush(QColor("#93C5FD") if highlight else QColor("#CBD5E1"))
-            p.drawRoundedRect(QRectF(x + s * 0.025, ry, s * 0.26, s * 0.05), s * 0.015, s * 0.015)
-
-    # Transfer badge in the center between the two panels
-    p.setBrush(QColor("#F59E0B"))
-    p.setPen(QPen(QColor("#0F172A"), s * 0.02))
-    p.drawEllipse(QRectF(s * 0.415, s * 0.455, s * 0.17, s * 0.17))
-    p.setPen(QPen(QColor("#FFFFFF"), s * 0.024, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    p.drawLine(QRectF(s * 0.455, s * 0.54, s * 0.09, 0).topLeft(),
-               QRectF(s * 0.455, s * 0.54, s * 0.09, 0).topRight())
-    p.drawLine(QRectF(s * 0.515, s * 0.505, s * 0.03, s * 0.035).topLeft(),
-               QRectF(s * 0.515, s * 0.505, s * 0.03, s * 0.035).bottomRight())
-    p.drawLine(QRectF(s * 0.515, s * 0.54, s * 0.03, s * 0.035).bottomLeft(),
-               QRectF(s * 0.515, s * 0.54, s * 0.03, s * 0.035).topRight())
-    p.end()
-    return QIcon(px)
-
-
-def _set_windows_app_id(app_id: str = "com.sungback.commander") -> None:
-    if sys.platform != "win32":
-        return
-    with suppress(OSError, AttributeError, ValueError):
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
-
-
-def _install_korean_qt_texts(app: QApplication) -> None:
-    """Qt's own buttons (Yes / No / Cancel ...) in Korean, matching the rest of the UI."""
-    translator = QTranslator(app)
-    # 1. Standard Qt translations directory
-    trans_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    if translator.load("qtbase_ko", trans_path):
-        app.installTranslator(translator)
-        return
-
-    # 2. PyInstaller bundled search paths
-    candidates = []
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        candidates.extend([
-            Path(meipass) / "translations",
-            Path(meipass) / "PySide6" / "translations",
-        ])
-    exe_dir = Path(sys.executable).parent
-    candidates.extend([
-        exe_dir / "translations",
-        exe_dir / "PySide6" / "translations",
-        exe_dir / "_internal" / "translations",
-        exe_dir / "_internal" / "PySide6" / "translations",
-    ])
-    for c in candidates:
-        if c.is_dir() and translator.load("qtbase_ko", str(c)):
-            app.installTranslator(translator)
-            return
-
-
-def main() -> int:
     _set_macos_app_name("commander")
     _set_windows_app_id()
     ops.load_size_cache()
@@ -1689,7 +1679,7 @@ def main() -> int:
     app.setWindowIcon(app_icon())
     _install_korean_qt_texts(app)
     win = MainWindow(state_file=STATE_FILE, auto_check_updates=True,
-                     settings_file=settings.SETTINGS_FILE)
+                     settings_file=settings.SETTINGS_FILE, cache_file=ops.CACHE_FILE)
     app.aboutToQuit.connect(win.save_state)
     app.aboutToQuit.connect(ops.save_size_cache)
     win.show()

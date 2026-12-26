@@ -3,6 +3,7 @@ import posixpath
 import shutil
 import stat
 import time
+from contextlib import suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -557,9 +558,12 @@ class _Tab(QWidget):
                 sel_model.clear()
             self._pending_cur = target_cursor or ".."
             self._pending_sel.clear()
-            # 기존 특수 보기에서 로컬 모델로 돌아온 뒤 새 폴더를 표시한다.
+            # 기존 특수 보기에서 로컬 모델로 돌아온 뒤 새 폴더 인덱스를 다시 구한다.
             self._leave_archive()
             self._reset_filter()
+            idx = self.model.setRootPath(path)
+            if not idx.isValid():
+                idx = self.model.index(path)
             self.view.setRootIndex(idx)
             self.local_dir = self.model.filePath(idx)
             if record:
@@ -678,7 +682,7 @@ class _Tab(QWidget):
         m = self.arch_model
         m.clear()
         m.setHorizontalHeaderLabels(["이름", "크기"])
-        for name, is_dir, size in [("..", True, 0)] + visible:
+        for name, is_dir, size in [("..", True, 0), *visible]:
             item = QStandardItem(name)
             item.setData(is_dir, Qt.UserRole)
             item.setDragEnabled(False)
@@ -797,10 +801,8 @@ class _Tab(QWidget):
             self.set_path(path)
         arc = state.get("archive", "")
         if arc and archive.is_archive(Path(arc)):
-            try:
+            with suppress(OSError, ValueError):
                 self.open_archive(Path(arc), state.get("inner", ""))
-            except (OSError, ValueError):
-                pass
         col = int(state.get("sort_col", 0))
         order = Qt.DescendingOrder if state.get("sort_order", 0) == 1 else Qt.AscendingOrder
         if not self.in_archive and not self.in_remote:
@@ -812,22 +814,28 @@ class _Tab(QWidget):
         self._apply_pending_selection()
         self.update_status()
 
-    def _stop_size_worker(self) -> None:
+    def _stop_size_worker(self, wait_ms: int = 0) -> None:
         if self._size_worker is not None:
             w = self._size_worker
             self._size_worker = None
             w.cancel()
-            try:
+            with suppress(RuntimeError):
                 w.sized.disconnect()
-            except RuntimeError:
-                pass
+            if wait_ms > 0:
+                with suppress(RuntimeError):
+                    w.wait(wait_ms)
+
+    def _on_dir_sized(self, path: str, size: int) -> None:
+        with suppress(RuntimeError):
+            self.model.set_dir_size(path, size)
+            self.update_status()
 
     def _scan_dir_sizes(self) -> None:
         if self.archive is not None or self.remote is not None or self.flat:
             return
         self._stop_size_worker()
         worker = DirSizeWorker(Path(self.local_dir), include_hidden=self.show_hidden)
-        worker.sized.connect(lambda p, s: (self.model.set_dir_size(p, s), self.update_status()))
+        worker.sized.connect(self._on_dir_sized)
         self._size_worker = worker
         worker.start()
 
@@ -1185,11 +1193,17 @@ class FilePanel(QWidget):
 
     def _remove_tab(self, index: int) -> None:
         tab = self.tabs.widget(index)
-        tab._stop_size_worker()
+        tab._stop_size_worker(wait_ms=1000)
         if tab.remote is not None:
             tab.remote.close()
         tab.deleteLater()
         self.tabs.removeTab(index)
+
+    def stop_workers(self, wait_ms: int = 2000) -> None:
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            if tab is not None:
+                tab._stop_size_worker(wait_ms=wait_ms)
 
     def replace_state(self, state: dict) -> None:
         """Replace the panel's tabs explicitly, including tabs protected from ordinary closure."""

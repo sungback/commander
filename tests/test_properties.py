@@ -1,5 +1,6 @@
 import os
 import stat
+from contextlib import suppress
 
 import pytest
 
@@ -11,10 +12,8 @@ def test_sizes_counts_files_and_does_not_follow_links(tmp_path):
     folder.mkdir()
     (folder / 'a').write_bytes(b'abc')
     (folder / 'b').write_bytes(b'hello')
-    try:
+    with suppress(OSError):
         (folder / 'link').symlink_to(folder, target_is_directory=True)
-    except OSError:
-        pass
     result = properties.calculate_sizes([folder, folder / 'a'])
     assert result.logical == 8
     assert result.files == 2

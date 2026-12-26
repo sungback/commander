@@ -271,7 +271,7 @@ class _Run:
                     keep_backup = True
                     raise OSError(f"could not restore destination; backup retained at {backup}") from error
                 raise
-            if self.move:
+            if self.move and snapshot is not None:
                 _remove_copied_source(snapshot)
         finally:
             if not keep_backup:

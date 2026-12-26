@@ -25,7 +25,7 @@ _TOKEN = re.compile(r"\[(N|E|C|P|YMD|hms)\]")
 def _validate(pairs: list[tuple[Path, Path]]) -> list[tuple[Path, Path]]:
     """Reject invalid names, duplicate targets and collisions with files outside the batch."""
     srcs = {src for src, _ in pairs}
-    seen = set()
+    seen: set[Path | str] = set()
     for _src, dst in pairs:
         if not ops.is_valid_name(dst.name):
             raise ValueError(f"invalid name: {dst.name!r}")

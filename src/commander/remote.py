@@ -7,7 +7,7 @@ import stat
 import tempfile
 import uuid
 from collections.abc import Iterable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -169,10 +169,8 @@ class FtpClient:
                     self._ftp.storbinary(f"STOR {temporary}", f)
                     self._ftp.rename(temporary, remote)
             except BaseException:
-                try:
+                with suppress(OSError, ftplib.Error):
                     self._ftp.delete(temporary)
-                except (OSError, ftplib.Error):
-                    pass
                 raise
 
 
@@ -277,8 +275,6 @@ class SftpClient:
                     self._sftp.rename(temporary, remote)
             except BaseException:
                 if created:
-                    try:
+                    with suppress(OSError, EOFError, paramiko.SSHException):
                         self._sftp.remove(temporary)
-                    except (OSError, EOFError, paramiko.SSHException):
-                        pass
                 raise

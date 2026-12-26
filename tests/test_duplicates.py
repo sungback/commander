@@ -1,4 +1,5 @@
 
+from contextlib import suppress
 from types import SimpleNamespace
 
 import pytest
@@ -14,10 +15,8 @@ def test_groups_identical_files_including_empty_and_skips_symlinks(tmp_path):
     (tmp_path / "other").write_bytes(b"diff")
     (tmp_path / "empty1").touch()
     (tmp_path / "empty2").touch()
-    try:
+    with suppress(OSError):
         (tmp_path / "link").symlink_to(tmp_path / "a")
-    except OSError:
-        pass
     errors = []
     result = duplicates.find_duplicates(tmp_path, on_error=lambda p, e: errors.append((p, str(e))))
     assert not errors, errors
@@ -98,7 +97,8 @@ def test_trash_requires_unchanged_unselected_duplicate(tmp_path):
         p.write_text("same")
     result = duplicates.find_duplicates(tmp_path)
     errors = []
-    handler = lambda p, e: errors.append((p, e))
+    def handler(p, e):
+        errors.append((p, e))
     duplicates.trash_duplicates(result, [a, b, c], control=Control(), on_error=handler)
     assert all(p.exists() for p in (a, b, c)) and len(errors) == 3
 

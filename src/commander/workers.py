@@ -27,6 +27,8 @@ class Worker(QThread):
         self._task = task
         self._cancel = False
         self._done = 0
+        _size_workers.add(self)
+        self.finished.connect(lambda: _size_workers.discard(self))
 
     def cancel(self) -> None:
         self._cancel = True
@@ -176,6 +178,8 @@ class SearchWorker(QThread):
         self._text = text
         self._cancel = False
         self.truncated = False
+        _size_workers.add(self)
+        self.finished.connect(lambda: _size_workers.discard(self))
 
     def cancel(self) -> None:
         self._cancel = True
@@ -191,7 +195,7 @@ class SearchWorker(QThread):
 
 # 종료 시 실행 중인 워커가 먼저 정리되도록 참조를 보관한다.
 # 폴더 크기 작업뿐 아니라 Job과 업데이트 워커도 이 집합을 사용한다.
-_size_workers: set["DirSizeWorker"] = set()
+_size_workers: set[QThread] = set()
 
 
 class DirSizeWorker(QThread):
@@ -253,7 +257,9 @@ class DirSizeWorker(QThread):
             path = str(e)
             from . import native_size
 
-            progress = lambda s, p=path: self.sized.emit(p, s) if not self._cancel else None
+            def progress(s: int, p: str = path) -> None:
+                if not self._cancel:
+                    self.sized.emit(p, s)
             result = native_size.calculate(e, cancel=lambda: self._cancel, on_progress=progress)
             if result is None:
                 result = ops.dir_size(e, cancel=lambda: self._cancel, on_progress=progress)

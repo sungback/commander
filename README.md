@@ -34,7 +34,7 @@ Total Commander 스타일의 키보드 중심 듀얼 패널 파일 관리자 (ma
   - 로컬 패널과 동일한 방식으로 탐색 및 업로드·다운로드(`F5`, 재귀 폴더 전송 지원)
 - **빠른 폴더 용량 계산 & 영구 캐시**
   - 백그라운드에서 Bottom-up 방식으로 하위 트리 폴더 용량을 한 번의 순회로 동시 계산
-  - 계산된 용량을 `~/.config/commander/dir_sizes.json`에 캐싱하여 재방문·재시작 시 0ms 즉시 표시 (파일 복사/이동/삭제 시 관련 경로 자동 무효화)
+  - 계산된 용량을 `~/.config/commander/dir_sizes_v2.json`에 캐싱하여 재방문·재시작 시 0ms 즉시 표시 (파일 복사/이동/삭제 시 관련 경로 자동 무효화)
 - **세션 상태 자동 저장·복원**
   - 창 크기·위치, 스플리터 비율, 패널별 탭 목록·경로, 정렬 컬럼·방향, 숨김 파일 표시 여부, 커서 및 선택 항목, 즐겨찾기를 `~/.config/commander/state.json`에 자동 보존 (사용자 설정은 `settings.json`)
 - **GitHub Releases 기반 자동 업데이트**
@@ -52,7 +52,8 @@ Total Commander 스타일의 키보드 중심 듀얼 패널 파일 관리자 (ma
 | `Tab` | 좌 / 우 패널 전환 |
 | `Enter` / 더블클릭 | 폴더, 압축 파일 진입 또는 파일 실행 |
 | `Backspace` | 상위 폴더로 이동 (압축·원격 루트에서는 로컬로 복귀) |
-| `Space` / `Insert` | 현재 항목 선택 토글 후 다음 행으로 이동 |
+| `Space` | 현재 항목 빠른 미리보기 (다시 누르거나 `Esc`로 닫기) |
+| `Insert` | 현재 항목 선택 토글 후 다음 행으로 이동 |
 | `Ctrl+T` (`Cmd+T`) | 현재 패널에 새 탭 열기 |
 | `Ctrl+W` (`Cmd+W`) | 현재 탭 닫기 |
 | `Ctrl+F` (`Cmd+F`) | 하위 폴더 재귀 파일 검색 |
@@ -109,8 +110,9 @@ pip install -e ".[dev]"
 ```sh
 pip install pyinstaller
 
-# macOS (.app / .dmg / .zip 생성 및 /Applications 설치)
+# macOS (.app / .dmg / .zip 생성; /Applications 설치 포함 시 INSTALL_APP=1)
 ./packaging/build_mac.sh
+INSTALL_APP=1 ./packaging/build_mac.sh
 
 # Windows (dist/commander-win64.zip 생성, PowerShell)
 pwsh ./packaging/build_win.ps1
@@ -120,8 +122,12 @@ pwsh ./packaging/build_win.ps1
 
 ## 개발 및 검증
 
-커밋 전 린트(`ruff`), 단위·오프스크린 UI 테스트(`pytest`), 실제 디렉터리 헤드리스 스모크 체크를 한 번에 실행합니다:
+커밋 전 린트(`ruff`), 타입 검사(`mypy`), 단위·오프스크린 UI·구조 계약 테스트(`pytest`), 격리된 오프스크린 스모크(`--smoke-check`)를 한 번에 실행합니다:
 
 ```sh
-./scripts/check.sh
+./scripts/check.sh        # macOS / Linux 래퍼
+python scripts/check.py   # 크로스 플랫폼 (CI 동일)
+
+# 저장소 pre-commit 훅 활성화
+git config core.hooksPath .githooks
 ```
